@@ -1,14 +1,12 @@
 PEON TO CHAMP - build kit
 
-EASIEST (Windows):
- 1. Install Python from python.org (tick "Add python.exe to PATH").
- 2. Double-click build_exe.bat
- 3. Your game appears at dist\PeonToChamp.exe  (single file, no Python needed to run it).
+1. Install Python (python.org, tick "Add to PATH").
+2. Double-click build_exe.bat -> dist\PeonToChamp.exe
 
-NO PYTHON? Push this folder to a free GitHub repo. The included workflow builds the .exe
-automatically (Actions tab -> latest run -> Artifacts -> PeonToChamp-exe).
+No Python? Push this folder to GitHub; the Actions tab builds the exe (Artifacts -> PeonToChamp-exe).
 
-Notes:
- - Saves go to %APPDATA%\PeonToChamp\peon_save.json
- - Windows SmartScreen may warn about an unsigned app: "More info" -> "Run anyway".
- - macOS/Linux: pyinstaller --onefile --windowed --name PeonToChamp peon_to_champ.py
+Files the game creates (in %APPDATA%\PeonToChamp\):
+  peon_save.json      your progress
+  peon_settings.json  audio / display / graphics options and tutorial progress
+Delete them to start completely fresh. Older saves still load.
+Sound is generated in code - no audio files to ship. If there is no audio device the game simply runs silent.
