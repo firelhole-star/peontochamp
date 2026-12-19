@@ -51,15 +51,16 @@ def _save_path():
 SAVE = _save_path()
 
 # ----------------------------------------------------------------- game data
-LOC = [  # name, passive SP/sec, cost
-    ("Dusty Basement", 0.5, 0),
-    ("Cheapskate Gym", 4, 250),
-    ("Neighborhood Boxing Gym", 30, 2000),
-    ("Rooftop Ring", 200, 15000),
-    ("Pro Arena", 1500, 70000),
-    ("The Dojo", 10000, 350000),
+LOC = [  # name, punch-power multiplier (training quality), cost
+    ("Dusty Basement", 1.0, 0),
+    ("Cheapskate Gym", 1.5, 200),
+    ("Neighborhood Boxing Gym", 2.2, 1800),
+    ("Rooftop Ring", 3.2, 14000),
+    ("Pro Arena", 4.6, 90000),
+    ("The Dojo", 6.5, 350000),
 ]
-STUDENT_PS = 1500
+PARTNER_PS = [0.4, 3, 25, 250, 3000, 40000]   # SP/sec one sparring partner adds at each gym. Nothing is passive until you buy it.
+STUDENT_MULT = 0.6                          # a dojo student is worth this many sparring partners
 RANKS = ["Peon", "Rookie", "Scrapper", "Brawler", "Contender", "Veteran",
          "Ring Legend", "Champ", "Machine Breaker"]
 
@@ -69,31 +70,31 @@ OPP = [
          wind=0.95, idle=(0.9, 1.5), moves=ALL, combo=0.0,
          look=dict(kind="tank", skin=(224, 172, 125), shirt=(190, 190, 190), pants=(60, 70, 110),
                    glove=(200, 50, 50), w=110, hr=40)),
-    dict(n="Alley Gang Thug", d="Brought three friends. You face one.", p=600, atk=10,
+    dict(n="Alley Gang Thug", d="Brought three friends. You face one.", p=800, atk=10,
          wind=0.85, idle=(0.8, 1.3), moves=ALL, combo=0.15,
          look=dict(kind="bandana", skin=(170, 120, 85), shirt=(90, 40, 120), pants=(30, 30, 40),
                    glove=(40, 40, 40), w=120, hr=42)),
-    dict(n="Biker Brute", d="Leather vest, chain wallet, bad attitude.", p=3500, atk=13,
+    dict(n="Biker Brute", d="Leather vest, chain wallet, bad attitude.", p=6000, atk=13,
          wind=0.75, idle=(0.8, 1.2), moves=ALL + ["heavy"], combo=0.2,
          look=dict(kind="helmet", skin=(210, 160, 120), shirt=(28, 28, 28), pants=(45, 50, 70),
                    glove=(30, 30, 30), w=150, hr=44)),
-    dict(n="Scrawny Eddie", d="Looks like an underdog. Hits like a truck.", p=18000, atk=15,
+    dict(n="Scrawny Eddie", d="Looks like an underdog. Hits like a truck.", p=60000, atk=15,
          wind=0.6, idle=(0.5, 1.0), moves=ALL, combo=0.35,
          look=dict(kind="glasses", skin=(240, 200, 170), shirt=(230, 230, 230), pants=(120, 120, 140),
                    glove=(60, 120, 200), w=80, hr=36)),
-    dict(n="Mountain Marcus", d="Every muscle has its own muscle.", p=150000, atk=18,
+    dict(n="Mountain Marcus", d="Every muscle has its own muscle.", p=800000, atk=18,
          wind=0.65, idle=(0.7, 1.1), moves=ALL + ["heavy"], combo=0.2,
          look=dict(kind="buff", skin=(200, 140, 100), shirt=None, pants=(200, 60, 40),
                    glove=(240, 240, 240), w=190, hr=40)),
-    dict(n="The Gang Boss", d="Nobody has ever seen him lose.", p=900000, atk=20,
+    dict(n="The Gang Boss", d="Nobody has ever seen him lose.", p=15000000, atk=20,
          wind=0.55, idle=(0.6, 1.0), moves=ALL + ["heavy"], combo=0.35,
          look=dict(kind="suit", skin=(210, 160, 120), shirt=(30, 30, 40), pants=(30, 30, 40),
                    glove=(20, 20, 20), w=140, hr=42)),
-    dict(n="Reigning Champ", d="Undefeated for twelve years.", p=4000000, atk=23,
+    dict(n="Reigning Champ", d="Undefeated for twelve years.", p=500000000, atk=23,
          wind=0.5, idle=(0.5, 0.9), moves=ALL + ["heavy"], combo=0.4,
          look=dict(kind="champ", skin=(160, 110, 80), shirt=None, pants=(230, 190, 50),
                    glove=(230, 190, 50), w=150, hr=42)),
-    dict(n="CLANKER-9000", d="Calculates your every move. No mercy.", p=40000000, atk=28,
+    dict(n="CLANKER-9000", d="Calculates your every move. No mercy.", p=25000000000, atk=28,
          wind=0.42, idle=(0.4, 0.8), moves=ALL + ["heavy"], combo=0.5,
          look=dict(kind="robot", skin=None, shirt=(120, 125, 135), pants=(80, 85, 95),
                    glove=(200, 40, 40), w=170, hr=44)),
@@ -310,21 +311,27 @@ OFFLINE_MIN = 60               # being away less than a minute earns nothing
 OFFLINE_SP_LIMIT = 0.03        # and a single return can never add more than 3% of your SP / cash
 
 TUTORIAL = [
-    ("Welcome, Peon", ["Your goal: climb from a dusty basement to the world title by beating 8 fighters. The last one is a robot named CLANKER-9000.",
-                       "Your power is Strength Power (SP). It only ever goes UP and is never spent, so every punch counts.",
-                       "Cash ($) is the thing you spend. You'll earn it from jobs, side hustles and fight prizes."]),
-    ("Train", ["Click the punching bag (or press SPACE) to earn SP.",
-               "Buy better gloves, new bags and nicer gyms in the GYM tab. Each upgrade multiplies your punches.",
-               "Later, dojo students train for you around the clock."]),
-    ("Cash, Jobs & the Shop", ["Press W (or WORK) to earn cash while your job is open. Each job has opening hours.",
-                               "Degrees unlock better jobs. A Laptop unlocks freelance gambles: big risk, big reward.",
-                               "The SHOP sells energy bars, shakes and juices for quick temporary boosts."]),
-    ("Your Body & the Clock", ["Energy, Food and Spirit slowly drain. When they run low your training efficiency drops.",
-                               "Sleep (S), Eat (E) and Relax (R) refill them. A day is 24 hours (1 hour = 20 seconds).",
-                               "Be asleep before 2:00 AM or you pass out and wake at 8 AM fatigued. Buy upgrades in LIFE and HOME to automate it all."]),
+    ("Welcome, Peon", ["Your goal: climb from your mom's basement to the world title by beating 8 fighters. The last one is a robot named CLANKER-9000.",
+                       "Your power is Strength Power (SP). It only ever goes UP and is never spent.",
+                       "Cash ($) is what you spend. Time, Energy, Food and Spirit are what you manage."]),
+    ("Train", ["Click the punching bag (or press SPACE) to earn SP. Click fast to build a COMBO for bonus power!",
+               "Every punch drains Energy and Food, so keep an eye on the bars at the top.",
+               "Buy gloves, bags and gyms in the GYM tab. Early upgrades are big, so spend your first cash there."]),
+    ("Nothing Is Passive... Until You Buy It", ["SP and cash only come in on their own once you upgrade for it:",
+               "Sparring Partners, the Home Gym Rack, dojo students and skills like Auto-Puncher add SP. Side hustles, sponsors and investing add cash.",
+               "Start by clicking. Later, automation frees you to work, study and build your dojo."]),
+    ("Work Shifts & Money", ["Press W to start a shift. Hours fly by and you earn an hourly wage that grows with your education.",
+                             "Working costs real game time plus Energy, Food and Spirit. Each job has opening hours.",
+                             "Degrees unlock better jobs. A Laptop unlocks freelance gambles: big risk, big reward."]),
+    ("Sleep, Food & the Clock", ["A day is 24 hours. Sleep (S) skips time until 8 AM, or 6 AM with an Alarm Clock. Daytime sleep is a 3-hour nap.",
+                                 "Be asleep before 2:00 AM or you pass out and wake at 8 AM fatigued.",
+                                 "Eat (E) and Relax (R) refill Food and Spirit. The SHOP sells quick boosts. Automate it all in LIFE."]),
+    ("Homes & Rent", ["Move up from Mom's Basement to a Mansion in the HOME tab. Better homes sleep better, drain Energy and Spirit slower, and boost your training.",
+                      "But each home charges rent every night at midnight. Miss payments and you'll get warnings, then evicted.",
+                      "You can always downsize for free."]),
     ("Study & Exams", ["Press Q to study. Time flies and your study hours are logged.",
-                       "Sit exams in the EXAM tab between 9AM and 5PM. The more hours you've logged, the better your odds.",
-                       "Pass them to earn degrees, which unlock higher-paying jobs."]),
+                       "Sit exams in the EXAM tab between 9AM and 5PM. More hours logged means better odds.",
+                       "Pass them to earn degrees, which unlock higher-paying jobs and raise your wages."]),
     ("The Skill Tree", ["Press K to open the skill tree: 35 skills in 7 branches. Spend cash to learn them.",
                         "Higher tiers also need more Strength Power. Many top skills need a skill from another branch.",
                         "Time is paused while you browse."]),
@@ -332,8 +339,8 @@ TUTORIAL = [
                   "Dodge AWAY from the punch, block with DOWN, punch with Z and X.",
                   "Punch in the last instant of a wind-up for a COUNTER. Punch right after a whiff for full damage."]),
     ("Saving & Offline Progress", ["The game autosaves. Open the menu any time with ESC to save, change settings or replay this guide.",
-                                   "While the game is closed you still earn a trickle of SP and cash: 2% of your passive rate,",
-                                   "up to 4 hours of credit per day. It's a small thank-you, not a replacement for playing."]),
+                                   "While the game is closed you still earn a trickle of SP and cash from your upgrades: 2% of your passive rate,",
+                                   "up to 4 hours of credit per day. A small thank-you, not a replacement for playing."]),
 ]
 
 
@@ -538,7 +545,10 @@ class Audio:
 
 # ----------------------------------------------------------------- the game
 HOUR_REAL = 20.0        # real seconds per in-game hour while awake
-SKIP_SPEED = 0.6        # in-game hours per real second while sleeping / relaxing
+SKIP_SPEED = 0.6        # in-game hours per real second while relaxing / studying
+SPEEDS = dict(sleep=1.5, relax=0.6, study=0.6, work=0.25)   # in-game hours per real second
+ACT_DRAIN = dict(sleep=dict(food=0.4, spirit=0.5), relax=dict(rest=0.5),
+                 study=dict(rest=1.8, spirit=2.0), work=dict(rest=1.6, food=1.4, spirit=2.2))
 TM = [1.0, 0.7, 0.4, 0.0]            # how fast a need drains at each automation tier
 NAMES = dict(rest="Energy", food="Food", spirit="Spirit")
 BASE_HR = dict(rest=3.0, food=4.0, spirit=2.2)   # drain per in-game hour
@@ -555,10 +565,10 @@ UP = {  # automation tiers: (cash cost, name, description)
 }
 MEALS = [(3, 30, "Instant Noodles"), (6, 50, "Home Cooking"), (8, 50, "Meal Prep"), (0, 100, "Personal Chef")]
 DEG = ["GED", "Associate's", "Bachelor's", "Master's", "Doctorate"]
-# name, pay per click, unlock cost, degrees needed, opens, closes (24h clock)
-JOBS = [("Odd Jobs", 1.5, 0, 0, 6, 22), ("Dishwasher", 4, 80, 0, 11, 23), ("Night Security", 12, 700, 1, 20, 2),
-        ("Gym Assistant", 40, 6000, 2, 8, 18), ("Brand Ambassador", 150, 50000, 3, 9, 21),
-        ("Sports Analyst", 450, 250000, 4, 9, 20), ("Fight Promoter", 1400, 1000000, 5, 10, 22)]
+# name, pay per HOUR worked (x education bonus), unlock cost, degrees needed, opens, closes (24h clock)
+JOBS = [("Odd Jobs", 10, 0, 0, 6, 22), ("Dishwasher", 22, 80, 0, 11, 23), ("Night Security", 60, 700, 1, 20, 1),
+        ("Gym Assistant", 160, 6000, 2, 8, 18), ("Brand Ambassador", 500, 50000, 3, 9, 21),
+        ("Sports Analyst", 1500, 250000, 4, 9, 20), ("Fight Promoter", 5000, 1000000, 5, 10, 22)]
 # name, fee, study hours needed (pass chance = (hours studied / hours needed) squared, capped at 100%)
 EXAMS = [("GED", 200, 6), ("Associate's Degree", 1500, 20), ("Bachelor's Degree", 12000, 45),
          ("Master's Degree", 80000, 90), ("Doctorate", 400000, 160)]
@@ -572,29 +582,34 @@ SHOP = [("Energy Bar", 4, 12, 8, 0, 1.0, 0, 0, "+12 energy, +8 food"),
         ("Pre-Workout", 40, 25, 0, 0, 1.30, 4, 25, "+25 energy, x1.3 for 4h, crash -25"),
         ("Champion's Smoothie", 120, 25, 25, 25, 1.25, 6, 0, "+25 all needs, x1.25 boost 6h")]
 BAGS = [("Patched Sand Sack", 0, 1.0, "Where every peon starts"),
-        ("Leather Heavy Bag", 120, 1.2, "Proper boxing gear"),
-        ("Barbed Wire Bag", 900, 1.5, "Hit it wrong and it hits back"),
-        ("Rock-Filled Bag", 6000, 2.0, "Knuckles of stone required"),
-        ("Raw Meat Slab", 40000, 2.6, "Rocky would approve"),
-        ("Iron Anvil Bag", 250000, 3.4, "Riveted steel, red-hot seams"),
-        ("Meteorite Titan Bag", 1500000, 4.5, "Fell from the sky. Fights back.")]
-HOME = [  # name, cost, sleep speed, need-drain multiplier
-    ("Basement Cot", 0, 1.0, 1.0), ("Rented Room", 400, 1.3, 0.95), ("Studio Apartment", 4000, 1.6, 0.9),
-    ("Row House", 40000, 2.0, 0.85), ("Penthouse", 400000, 2.5, 0.8)]
+        ("Leather Heavy Bag", 60, 1.5, "Proper boxing gear"),
+        ("Barbed Wire Bag", 500, 2.2, "Hit it wrong and it hits back"),
+        ("Rock-Filled Bag", 4000, 3.2, "Knuckles of stone required"),
+        ("Raw Meat Slab", 30000, 4.6, "Rocky would approve"),
+        ("Iron Anvil Bag", 220000, 6.8, "Riveted steel, red-hot seams"),
+        ("Meteorite Titan Bag", 1500000, 10.0, "Fell from the sky. Fights back.")]
+HOME = [  # name, cost, rent per day, sleep speed, energy/spirit drain multiplier, training quality (punch power)
+    ("Mom's Basement", 0, 0, 1.0, 1.0, 1.00),
+    ("Rented Room", 300, 15, 1.2, 0.95, 1.05),
+    ("Studio Apartment", 3000, 60, 1.4, 0.90, 1.10),
+    ("Row House", 30000, 250, 1.7, 0.85, 1.18),
+    ("Luxury Condo", 150000, 900, 2.0, 0.80, 1.28),
+    ("Penthouse", 600000, 3000, 2.3, 0.75, 1.40),
+    ("Mansion", 2500000, 12000, 2.7, 0.70, 1.60)]
 TOOLS = [  # key, name, cost, description, home level needed
-    ("clock", "Alarm Clock", 60, "Pass-out wake-up energy +20", 0),
+    ("clock", "Alarm Clock", 60, "Wake at 6AM (not 8AM), pass-out energy +20", 0),
     ("coffee", "Coffee Maker", 250, "Training tires you 25% less", 0),
     ("desk", "Study Desk", 500, "Studying gives +50% knowledge", 0),
     ("fridge", "Mini Fridge", 350, "Hunger 25% slower", 1),
     ("tv", "TV & Console", 900, "Boredom 25% slower, relax +30%", 1),
     ("stove", "Stove & Cookware", 1200, "Meals 30% cheaper, +15 food", 1),
-    ("laptop", "Laptop", 2500, "Study +100%, +$1/s, unlocks freelancing", 2),
-    ("rack", "Home Gym Rack", 6000, "+10% passive SP", 2),
+    ("laptop", "Laptop", 2500, "Study +100%, +$0.1/s, unlocks freelancing", 2),
+    ("rack", "Home Gym Rack", 6000, "Passive SP, like 3 sparring partners", 2),
     ("hub", "Smart Home Hub", 60000, "All needs drain 25% slower", 3),
 ]
 KT = [0, 5, 15, 35, 70, 120, 190, 280]   # study hours needed for each knowledge level
-LOC_SP = [0, 80, 600, 4000, 30000, 150000]       # Strength Power needed to unlock each ground
-PRIZE = [50, 200, 800, 3000, 12000, 50000, 200000, 1000000]
+LOC_SP = [0, 60, 500, 3500, 25000, 120000]       # Strength Power needed to unlock each ground
+PRIZE = [50, 250, 1500, 8000, 40000, 250000, 1500000, 10000000]
 TABS = ("GYM", "LIFE", "HOME", "JOBS", "SHOP", "EXAM")
 
 SK_BRANCHES = [("BAG", (232, 120, 50)), ("GLOVES", (220, 60, 60)), ("SLEEP", (90, 120, 230)),
@@ -617,19 +632,19 @@ SKILL_LIST = [
     ("slp_nap", 2, 0, "Power Nap", "Sleep restores energy 10% faster", 5, []),
     ("slp_deep", 2, 1, "Deep Sleep", "Daytime naps are 8% better", 4, [("slp_nap", 2)]),
     ("slp_tireless", 2, 2, "Tireless", "Energy drains 8% slower", 5, [("slp_deep", 1)]),
-    ("slp_dream", 2, 3, "Dream Training", "+10% of passive SP while asleep", 4, [("slp_tireless", 2)]),
+    ("slp_dream", 2, 3, "Dream Training", "Asleep, you punch in your dreams (+0.15/sec)", 4, [("slp_tireless", 2)]),
     ("slp_resil", 2, 4, "Resilience", "Pass-out wake-up energy +8", 4, [("slp_dream", 2)]),
     ("stu_speed", 3, 0, "Speed Reader", "Study hours count 15% more", 5, []),
     ("stu_notes", 3, 1, "Note Taking", "Studying tires you 12% less", 4, [("stu_speed", 2)]),
     ("stu_memory", 3, 2, "Retention", "Exams need 5% fewer hours", 4, [("stu_notes", 1)]),
     ("stu_schol", 3, 3, "Scholarship", "Exam fees 10% cheaper", 4, [("stu_memory", 1)]),
-    ("stu_tutor", 3, 4, "Tutor Network", "+4% job pay, +2% freelance odds", 5, [("stu_schol", 1), ("biz_hustle", 2)]),
+    ("stu_tutor", 3, 4, "Tutor Network", "+4% wages, +2% freelance odds", 5, [("stu_schol", 1), ("biz_hustle", 2)]),
     ("bod_stomach", 4, 0, "Iron Stomach", "Hunger 8% slower", 5, []),
     ("bod_mealpro", 4, 1, "Meal Pro", "Meals 10% cheaper", 4, [("bod_stomach", 2)]),
     ("bod_mind", 4, 2, "Mindfulness", "Boredom 8% slower", 5, [("bod_mealpro", 1)]),
     ("bod_peak", 4, 3, "Peak Condition", "Low needs hurt 10% less", 4, [("bod_mind", 2)]),
     ("bod_stack", 4, 4, "Supplement Stack", "Shop 8% cheaper, boosts +10% stronger", 4, [("bod_peak", 1)]),
-    ("biz_hustle", 5, 0, "Hustle Culture", "+8% job pay", 5, []),
+    ("biz_hustle", 5, 0, "Hustle Culture", "+8% work wages", 5, []),
     ("biz_side", 5, 1, "Side Hustle Pro", "+15% side hustle income", 5, [("biz_hustle", 2)]),
     ("biz_neg", 5, 2, "Negotiator", "+10% fight prize money", 5, [("biz_side", 1)]),
     ("biz_gig", 5, 3, "Gig Economy", "Freelance pays +10%, fees -10%", 4, [("biz_neg", 1)]),
@@ -772,6 +787,8 @@ class Game:
         self.bag_ang = 0.0
         self.bag_v = 0.0
         self.bag_cache = {}
+        self.combo, self.last_click, self.sparks = 0, -9.0, []
+        self.sleep_left, self.nap, self.shift = 0.0, False, dict(cash=0.0, hours=0.0)
         self.t = 0.0
         self.banner = ("", 0.0)
         self.buttons = []
@@ -825,7 +842,7 @@ class Game:
 
     # --- display / settings / audio plumbing
     def default_state(self):
-        return dict(sp=0.0, cash=0.0, kp=0.0, lvl=0, reg=0, loc=0, stu=0, wins=0, hus=0, home=0, bag=0, job=0, jobs=[1, 0, 0, 0, 0, 0, 0], own=[], deg=0, fail_day=0, sk={}, rest=100.0, food=100.0, spirit=100.0, buff=[1.0, 0.0], crash=0, bname="", tier=dict(rest=0, food=0, spirit=0), clock=8.0, day=1, fatigue=False, off_total=dict(secs=0.0, sp=0.0, cash=0.0), off_log=[], off_last={}, last_seen=0.0)
+        return dict(sp=0.0, cash=0.0, kp=0.0, lvl=0, reg=0, loc=0, stu=0, wins=0, hus=0, home=0, bag=0, job=0, jobs=[1, 0, 0, 0, 0, 0, 0], own=[], deg=0, fail_day=0, sk={}, rest=100.0, food=100.0, spirit=100.0, buff=[1.0, 0.0], crash=0, bname="", tier=dict(rest=0, food=0, spirit=0), clock=8.0, day=1, fatigue=False, off_total=dict(secs=0.0, sp=0.0, cash=0.0), off_log=[], off_last={}, last_seen=0.0, late_days=0)
 
     def apply_display(self):
         try:
@@ -1074,12 +1091,13 @@ class Game:
             return
         o = OPP[self.opp_idx()]
         for key, cond, text in (
-                ("tired", S["rest"] < 35 and S["tier"]["rest"] < 3, "Getting tired. Press S to sleep (night sleep works best)."),
-                ("hungry", S["food"] < 35 and S["tier"]["food"] < 3, "Hungry! Press E to eat. It costs a little cash."),
+                ("work", S["sp"] >= 30 and S["cash"] < 15, "Need cash? Press W to work a shift. Hours fly by, but you get paid."),
+                ("tired", S["rest"] < 35 and S["tier"]["rest"] < 3, "Getting tired. Press S to sleep (you wake at 8AM)."),
+                ("hungry", S["food"] < 35 and S["tier"]["food"] < 3, "Hungry! Press E to eat. Punching burns Food too."),
                 ("bored", S["spirit"] < 30 and S["tier"]["spirit"] < 3, "Your spirit is low. Press R to relax."),
-                ("late", 0 <= S["clock"] < 2 and S["tier"]["rest"] < 3, "It's past midnight! Sleep before 2AM or you pass out."),
+                ("late", 0 <= S["clock"] < 2 and S["tier"]["rest"] < 3 and self.act is None, "It's past midnight! Sleep before 2AM or you pass out."),
                 ("cash", S["cash"] >= 100, "You have cash! Check the GYM, LIFE and HOME tabs for upgrades."),
-                ("skills", S["cash"] >= 450 and S["wins"] >= 0, "Press K to open the skill tree and spend cash on skills."),
+                ("skills", S["cash"] >= 450, "Press K to open the skill tree and spend cash on skills."),
                 ("fight", S["sp"] >= o["p"] * 1.2, f"You're strong enough to face {o['n']}. Hit FIGHT!")):
             if cond and key not in c["hints"]:
                 c["hints"].append(key)
@@ -1222,7 +1240,7 @@ class Game:
                 self.txt(k, 28, (255, 255, 255), r.center, "center", True)
                 self.txt(lbl, 22, (162, 145, 127), (r.centerx, r.bottom + 6), "midtop")
         for i in range(len(TUTORIAL)):
-            pygame.draw.circle(s, (242, 182, 50) if i == self.tut_page else (70, 62, 56), (W // 2 - 70 + i * 20, 532), 5)
+            pygame.draw.circle(s, (242, 182, 50) if i == self.tut_page else (70, 62, 56), (W // 2 - (len(TUTORIAL) - 1) * 10 + i * 20, 532), 5)
         last = self.tut_page + 1 == len(TUTORIAL)
         self.ui_btn((100, 470, 130, 44), "BACK", "tut_prev", self.tut_page > 0, (90, 74, 100), 24)
         self.ui_btn((W - 100 - 200, 470, 200, 44), "LET'S GO!" if last else "NEXT", "tut_next", True, (232, 80, 47), 26)
@@ -1287,20 +1305,23 @@ class Game:
         return self.mult() * (1 + 0.05 * self.kn_level()) * (1 + 0.10 * self.sk("bag_master"))
 
     def click_val(self):
-        base = math.floor(1.08 ** self.S["lvl"] * (1 + self.S["lvl"] * 0.4))
+        S = self.S
+        base = (1 + S["lvl"]) * 1.1 ** S["lvl"]                 # gloves: big early jumps
         skill = (1 + 0.10 * self.sk("bag_knuckle")) * (1 + 0.08 * self.sk("glove_pad")) * (1 + 0.15 * self.sk("bag_heavy"))
-        return base * BAGS[self.S["bag"]][2] * skill * self.sp_mult()
+        return base * LOC[S["loc"]][1] * BAGS[S["bag"]][2] * HOME[S["home"]][5] * skill * self.sp_mult()
 
     def sp_rate(self):
+        """Passive SP per second. Zero until you buy partners, a rack, students or skills."""
         S = self.S
-        base = (LOC[S["loc"]][1] + S["stu"] * STUDENT_PS) * (1 + 0.1 * S["reg"])
-        return base * (1.1 if self.has("rack") else 1.0) * self.sp_mult()
+        units = S["reg"] + (3 if self.has("rack") else 0) + S["stu"] * STUDENT_MULT
+        return units * PARTNER_PS[S["loc"]] * HOME[S["home"]][5] * self.sp_mult()
 
     def cash_ps(self):
+        """Passive cash per second. Zero until you buy a hustle, win sponsors, hire students or invest."""
         S = self.S
-        return (S["hus"] * 0.5 * (1 + 0.15 * self.sk("biz_side")) + S["stu"] * 1.0
-                + 0.004 * sum(PRIZE[:S["wins"]])
-                + (1.0 * (1 + 0.1 * self.kn_level()) if self.has("laptop") else 0.0)
+        return (S["hus"] * 0.03 * 1.1 ** S["hus"] * (1 + 0.15 * self.sk("biz_side")) + S["stu"] * 0.5
+                + 0.001 * sum(PRIZE[:S["wins"]])
+                + (0.1 * (1 + 0.1 * self.kn_level()) if self.has("laptop") else 0.0)
                 + S["cash"] * 0.0001 * self.sk("biz_invest"))
 
     def need_f(self, k):
@@ -1316,7 +1337,9 @@ class Game:
 
     def drain_mult(self, k):
         S = self.S
-        m = TM[S["tier"][k]] * HOME[S["home"]][3] * (0.75 if self.has("hub") else 1.0)
+        m = TM[S["tier"][k]] * (0.75 if self.has("hub") else 1.0)
+        if k != "food":
+            m *= HOME[S["home"]][4]                     # a better home helps Energy and Spirit
         if k == "food":
             m *= (0.75 if self.has("fridge") else 1.0) * (1 - 0.08 * self.sk("bod_stomach"))
         if k == "spirit":
@@ -1327,12 +1350,24 @@ class Game:
 
     def sleep_rate(self):   # energy per in-game hour
         h = self.S["clock"]
-        quality = 1.0 if (h >= 21 or h < 9) else 0.6 + 0.08 * self.sk("slp_deep")   # naps are weaker
-        return (12.5 * HOME[self.S["home"]][2] * (1 + 0.15 * min(self.S["tier"]["rest"], 2)) * quality
+        quality = 1.0 if (h >= 18 or h < 9) else 0.6 + 0.08 * self.sk("slp_deep")   # daytime naps are weaker
+        return (12.5 * HOME[self.S["home"]][3] * (1 + 0.15 * min(self.S["tier"]["rest"], 2)) * quality
                 * (1 + 0.10 * self.sk("slp_nap")))
 
+    def wake_hour(self):
+        return 6.0 if self.has("clock") else 8.0
+
+    def sleep_plan(self):
+        """(hours you will sleep, is_nap). Daytime = a 3h nap; otherwise sleep until the wake-up hour."""
+        h, w = self.S["clock"], self.wake_hour()
+        if w <= h < 18:
+            return 3.0, True
+        left = (w - h) % 24
+        return (left if left > 0.05 else 24.0), False
+
     def relax_rate(self):
-        return 14 * (1 + 0.2 * min(self.S["tier"]["spirit"], 2)) * (1.3 if self.has("tv") else 1.0)
+        return (14 * (1 + 0.2 * min(self.S["tier"]["spirit"], 2)) * (1.3 if self.has("tv") else 1.0)
+                * (1 + 0.08 * self.S["home"]))
 
     def meal(self):
         base, nut, name = MEALS[self.S["tier"]["food"]]
@@ -1346,9 +1381,11 @@ class Game:
         h = self.S["clock"]
         return (o <= h < c) if o < c else (h >= o or h < c)
 
-    def work_val(self):
-        return (JOBS[self.S["job"]][1] * (0.4 + 0.6 * self.need_f("rest")) * (1 + 0.05 * self.kn_level())
-                * (1 + 0.08 * self.sk("biz_hustle")) * (1 + 0.04 * self.sk("stu_tutor")))
+    def wage_hr(self):
+        """Wage per in-game hour. Scales with your job and your education."""
+        S = self.S
+        return (JOBS[S["job"]][1] * (1 + 0.2 * S["deg"]) * (1 + 0.08 * self.sk("biz_hustle"))
+                * (1 + 0.04 * self.sk("stu_tutor")) * (0.5 + 0.5 * self.need_f("rest")))
 
     def study_mult(self):
         """Study hours credited per in-game hour spent studying."""
@@ -1374,7 +1411,8 @@ class Game:
         return max(1, round(SHOP[i][1] * (1 + 0.5 * self.S["loc"]) * (1 - 0.08 * self.sk("bod_stack"))))
 
     def gig_base(self):
-        return max(JOBS[i][1] for i in range(len(JOBS)) if self.S["jobs"][i]) * 100
+        best = max(JOBS[i][1] for i in range(len(JOBS)) if self.S["jobs"][i])
+        return best * 2.5 * (1 + 0.2 * self.S["deg"])
 
     def gig_chance(self, i):
         return min(0.97, GIGS[i][2] + min(0.05, 0.008 * self.kn_level()) + 0.02 * self.sk("stu_tutor"))
@@ -1406,13 +1444,13 @@ class Game:
         if act.startswith("skill_"):
             return self.sk_cost(act[6:])
         if act == "lvl":
-            return math.floor(15 * 1.5 ** S["lvl"] * (1 - 0.08 * self.sk("glove_wrap")))
+            return math.floor(10 * 1.45 ** S["lvl"] * (1 - 0.08 * self.sk("glove_wrap")))
         if act == "reg":
-            return math.floor(100 * 1.7 ** S["reg"])
+            return math.floor(60 * 1.6 ** S["reg"])
         if act == "stu":
             return math.floor(25000 * 1.2 ** S["stu"])
         if act == "hus":
-            return math.floor(60 * 1.5 ** S["hus"])
+            return math.floor(80 * 1.5 ** S["hus"])
         if act.startswith("up_"):
             t = S["tier"][act[3:]]
             return UP[act[3:]][t][0] if t < 3 else None
@@ -1420,6 +1458,8 @@ class Game:
 
     def can(self, act):
         S = self.S
+        if act == "home_down":
+            return S["home"] > 0
         if act.startswith("jobs_"):
             i = int(act[5:])
             return bool(S["jobs"][i]) and S["job"] != i
@@ -1487,30 +1527,44 @@ class Game:
 
     def click_bag(self, pos=None):
         S = self.S
-        self.act = None
-        v = self.click_val() * self.eff()
+        if self.act:
+            self.stop_act()
+        self.combo = self.combo + 1 if self.t - self.last_click < 0.7 else 1
+        self.last_click = self.t
+        cm = 1 + min(self.combo, 30) * 0.03                      # rapid clicking builds a combo (up to x1.9)
+        v = self.click_val() * self.eff() * cm
         crit = random.random() < 0.05 * self.sk("bag_combo")
         if crit:
             v *= 2
         S["sp"] += v
-        self.drain(0.12 * (0.75 if self.has("coffee") else 1.0), 0.03)
+        self.drain(0.10 * (0.75 if self.has("coffee") else 1.0), 0.02, 0.06)    # punching costs Energy and Food
         self.bag_v += random.choice((-1, 1)) * 230
         self.snd(random.choice(("thud_soft", "thud_soft2")), 0.8)
         x, y = pos if pos else (280, 330)
+        for _ in range(3 + min(self.combo // 5, 6)):
+            self.sparks.append([x, y, random.uniform(-150, 150), random.uniform(-260, -60), 0.5])
         self.pop(("DOUBLE! " if crit else "") + f"+{fmt(v)}", x + random.randint(-20, 20), y - 20,
-                 (255, 140, 60) if crit else (255, 210, 60))
+                 (255, 140, 60) if (crit or self.combo >= 10) else (255, 210, 60))
         if S["rest"] < 10 and random.random() < 0.1:
             self.pop("Exhausted!", 290, 200, (232, 80, 47))
 
+    def burst(self):
+        for _ in range(22):
+            self.sparks.append([280 + random.randint(-70, 70), 300 + random.randint(-110, 90),
+                                random.uniform(-180, 180), random.uniform(-300, -60), 0.8])
+        self.pop("UPGRADE!", 290, 262, (255, 235, 140))
+
     def work(self):
-        if not self.job_open(self.S["job"]):
-            self.pop("Closed right now", 480, 470, (232, 80, 47))
+        self.toggle("work")
+
+    def stop_act(self, reason=""):
+        k = self.act
+        if k == "sleep":
+            self.wake()
             return
-        v = self.work_val()
+        if k == "work" and self.shift["hours"] > 0.05:
+            self.banner = (f"Shift over: +${fmt(self.shift['cash'])} in {self.shift['hours']:.1f}h{reason}", 4.5)
         self.act = None
-        self.S["cash"] += v
-        self.drain(0.1, 0.07)
-        self.pop(f"+${fmt(v)}", 480 + random.randint(-10, 10), 470, (88, 194, 107))
 
     def take_exam(self, i):
         S = self.S
@@ -1543,14 +1597,25 @@ class Game:
         if need and self.S["tier"][need] >= 3:
             return
         if self.act == kind:
-            self.wake()
-        else:
-            self.act, self.sleep_h = kind, 0.0
+            self.stop_act()
+            return
+        if kind == "work" and not self.job_open(self.S["job"]):
+            self.pop("Closed right now", 480, 470, (232, 80, 47))
+            return
+        if self.act:
+            self.stop_act()
+        self.act, self.sleep_h = kind, 0.0
+        if kind == "sleep":
+            self.sleep_left, self.nap = self.sleep_plan()
+        elif kind == "work":
+            self.shift = dict(cash=0.0, hours=0.0)
 
     def wake(self):
         S = self.S
-        if self.act == "sleep" and S["rest"] >= 70:
-            S["fatigue"] = False
+        if self.act == "sleep":
+            if S["rest"] >= 70:
+                S["fatigue"] = False
+            self.banner = ("Nap over." if self.nap else f"Good morning! Day {S['day']}, {hour_str(S['clock'])}.", 3.0)
         self.act = None
 
     def tick_buff(self, hrs):
@@ -1573,9 +1638,31 @@ class Game:
             new -= 24
             S["day"] += 1
         S["clock"] = new
+        if wrapped:
+            self.charge_rent()
         crossed = (wrapped and new >= 2.0) or (not wrapped and prev < 2.0 <= new)
         if crossed and self.act != "sleep" and S["tier"]["rest"] < 3:
             self.pass_out()
+
+    def charge_rent(self):
+        S = self.S
+        rent = HOME[S["home"]][2]
+        if rent <= 0:
+            S["late_days"] = 0
+            return
+        if S["cash"] >= rent:
+            S["cash"] -= rent
+            S["late_days"] = 0
+            self.banner = (f"Rent paid: -${fmt(rent)}", 3.0)
+            return
+        S["cash"] = 0.0
+        S["late_days"] = S.get("late_days", 0) + 1
+        S["spirit"] = max(0.0, S["spirit"] - 20)
+        if S["late_days"] >= 3:
+            S["home"], S["late_days"] = max(0, S["home"] - 1), 0
+            self.banner = (f"EVICTED! You moved down to {HOME[S['home']][0]}.", 6.0)
+        else:
+            self.banner = (f"Couldn't pay ${fmt(rent)} rent! Warning {S['late_days']}/3", 6.0)
 
     def pass_hours(self, hrs, extra_rest=0.0):
         """Time passes while you do something else (a freelance gig, an exam)."""
@@ -1651,6 +1738,11 @@ class Game:
             if self.can(act):
                 S["job"] = int(act[5:])
             return
+        if act == "home_down":
+            if S["home"] > 0:
+                S["home"] -= 1
+                self.banner = (f"Downsized to {HOME[S['home']][0]}.", 3.0)
+            return
         if not self.can(act):
             return
         if act.startswith("buy_"):
@@ -1687,6 +1779,7 @@ class Game:
             self.banner = (f"{UP[act[3:]][S['tier'][act[3:]] - 1][1]} acquired!", 3.0)
         else:
             S[act] += 1
+        self.burst()
         self.save()
 
     # --- events
@@ -1753,17 +1846,24 @@ class Game:
         act = self.act
         ghr = 0.0
         if self.mode == "train":
-            ghr = dt * SKIP_SPEED if act else dt / HOUR_REAL
-        sp_f = (0.3 + 0.1 * self.sk("slp_dream")) if act == "sleep" else 0.5 if act in ("relax", "study") else 1.0
-        if self.mode in ("train", "fight"):           # paused in menus, settings and the skill tree
-            S["sp"] += self.sp_rate() * self.eff() * sp_f * dt
-            S["cash"] += self.cash_ps() * dt
-        auto = 0.4 * self.sk("bag_auto")            # Auto-Puncher skill
-        if auto and self.mode == "train" and act != "sleep":
-            S["sp"] += auto * self.click_val() * self.eff() * dt
-            self.drain(0.1 * auto * dt, 0)
+            ghr = dt * SPEEDS[act] if act else dt / HOUR_REAL
+        # passive upgrades work off GAME time, so partners, hustles etc. keep earning while you work, study or sleep
+        pdt = ghr * HOUR_REAL if self.mode == "train" else (dt if self.mode == "fight" else 0.0)
+        if pdt > 0:
+            S["sp"] += self.sp_rate() * self.eff() * (0.5 if act == "sleep" else 1.0) * pdt
+            S["cash"] += self.cash_ps() * pdt
+            auto = 0.4 * self.sk("bag_auto") if act != "sleep" else 0.15 * self.sk("slp_dream")
+            if auto:
+                S["sp"] += auto * self.click_val() * self.eff() * pdt
+                if act != "sleep":
+                    self.drain(0.1 * auto * pdt, 0, 0.05 * auto * pdt)
         if act == "study":
             S["kp"] += ghr * self.study_mult()
+        elif act == "work":
+            earn = self.wage_hr() * ghr
+            S["cash"] += earn
+            self.shift["cash"] += earn
+            self.shift["hours"] += ghr
         scale = 1 + 0.2 * S["loc"]
         notes = 1 - 0.12 * self.sk("stu_notes")
         for k in ("rest", "food", "spirit"):
@@ -1777,15 +1877,10 @@ class Game:
             elif k == "spirit" and act == "relax":
                 S[k] += self.relax_rate() * ghr
             else:
-                if k == "food" and act == "sleep":
-                    d *= 0.4
-                if k == "spirit" and act == "sleep":
-                    d *= 0.5
-                if k == "rest" and act == "relax":
-                    d *= 0.5
+                m = ACT_DRAIN.get(act, {}).get(k, 1.0)
                 if act == "study" and k in ("rest", "spirit"):
-                    d *= (1.8 if k == "rest" else 2.0) * notes
-                S[k] -= d
+                    m *= notes
+                S[k] -= d * m
             self.acd[k] = max(0.0, self.acd[k] - dt)
             if tier == 2 and k != "rest" and S[k] < 30 and self.acd[k] <= 0:   # automation assist
                 if k == "food":
@@ -1804,20 +1899,29 @@ class Game:
         if ghr > 0:
             self.tick_buff(ghr)
             self.advance(ghr)
-        if self.act == "sleep":
-            self.sleep_h += ghr
-            if S["rest"] >= 100 or self.sleep_h >= 10 or S["tier"]["rest"] >= 3:
+        a = self.act
+        if a == "sleep":
+            self.sleep_left -= ghr
+            if self.sleep_left <= 0 or S["tier"]["rest"] >= 3 or (self.nap and S["rest"] >= 100):
+                if not self.nap and self.sleep_left <= 0:
+                    S["clock"] = self.wake_hour()          # land exactly on the wake-up hour
                 self.wake()
-        elif self.act == "relax" and (S["spirit"] >= 100 or S["tier"]["spirit"] >= 3):
+        elif a == "relax" and (S["spirit"] >= 100 or S["tier"]["spirit"] >= 3):
             self.act = None
-        elif self.act == "study" and (S["rest"] < 12 or S["clock"] >= 23.5 or S["clock"] < 6):
+        elif a == "study" and (S["rest"] < 12 or S["clock"] >= 23.5 or S["clock"] < 6):
             self.act = None
             self.banner = ("You stopped studying - too tired or too late.", 3.5)
+        elif a == "work":
+            if not self.job_open(S["job"]):
+                self.stop_act(" (job closed)")
+            elif S["rest"] < 10 or (S["food"] < 5 and S["tier"]["food"] < 3):
+                self.stop_act(" (too exhausted)")
         # Sleep Schedule automation: lights out at 11PM
         if (self.mode == "train" and S["tier"]["rest"] == 2 and self.act is None
                 and 23 <= S["clock"] < 24 and self.bed_day != S["day"]):
             self.bed_day = S["day"]
             self.act, self.sleep_h = "sleep", 0.0
+            self.sleep_left, self.nap = self.sleep_plan()
             self.banner = ("Sleep Schedule: lights out.", 3.0)
         self.banner = (self.banner[0], max(0, self.banner[1] - dt))
         self.bag_v += (-60 * self.bag_ang - 4 * self.bag_v) * dt
@@ -1826,6 +1930,12 @@ class Game:
             p[2] -= 60 * dt
             p[3] -= dt
         self.pops = [p for p in self.pops if p[3] > 0]
+        for sp_ in self.sparks:
+            sp_[0] += sp_[2] * dt
+            sp_[1] += sp_[3] * dt
+            sp_[3] += 500 * dt
+            sp_[4] -= dt
+        self.sparks = [x for x in self.sparks if x[4] > 0]
         if self.mode == "fight":
             held = pygame.key.get_pressed()
             blk = held[pygame.K_DOWN] or held[pygame.K_s]
@@ -1884,80 +1994,241 @@ class Game:
         self.screen.blit(rot, rot.get_rect(center=pivot + off))
 
     def scene(self, loc):
-        s, t = self.screen, self.t
-        if loc == 0:  # basement
-            s.fill((40, 38, 42))
-            pygame.draw.rect(s, (58, 54, 52), (0, 480, 580, 120))
-            pygame.draw.rect(s, (92, 92, 98), (0, 40, 580, 18))
-            pygame.draw.rect(s, (92, 92, 98), (60, 40, 16, 200))
-            pygame.draw.line(s, (80, 80, 80), (440, 58), (440, 110), 2)
-            pygame.draw.circle(s, (120, 105, 60), (440, 120), 38)
-            pygame.draw.circle(s, (250, 230, 150), (440, 120), 14)
-        elif loc == 1:  # cheapskate gym
-            s.fill((62, 82, 68))
-            pygame.draw.rect(s, (84, 72, 60), (0, 480, 580, 120))
-            pygame.draw.rect(s, (140, 170, 180), (400, 110, 130, 220))
-            pygame.draw.lines(s, (70, 90, 100), False, [(440, 110), (460, 200), (430, 260), (470, 330)], 3)
+        s, t, S = self.screen, self.t, self.S
+        rnd = random.Random(loc * 31 + 7)
+
+        def glow(x, y, r, col, a):
+            g = pygame.Surface((r * 2, r * 2), pygame.SRCALPHA)
+            for k in range(4):
+                pygame.draw.circle(g, (col[0], col[1], col[2], max(6, a // (k + 2))), (r, r), r - k * r // 4)
+            s.blit(g, (x - r, y - r))
+
+        def ring_ropes(x0, x1, ytop, col):
             for i in range(3):
-                pygame.draw.rect(s, (60, 60, 60), (30 + i * 50, 450, 36, 10))
-                pygame.draw.circle(s, (40, 40, 40), (30 + i * 50, 455), 14)
-                pygame.draw.circle(s, (40, 40, 40), (66 + i * 50, 455), 14)
-            self.txt("GYM", 40, (200, 180, 80), (60, 125), bold=True)
-        elif loc == 2:  # boxing gym
+                pygame.draw.line(s, col, (x0, ytop + i * 24), (x1, ytop + i * 24), 4)
+            for x in (x0, x1):
+                pygame.draw.rect(s, (70, 70, 92), (x - 5, ytop - 14, 10, 96))
+
+        if loc == 0:        # dusty basement
+            s.fill((44, 42, 48))
+            for x in range(0, 580, 96):
+                pygame.draw.line(s, (36, 34, 40), (x, 112), (x, 480), 3)
+            for _ in range(7):
+                pygame.draw.ellipse(s, (38, 36, 42), (rnd.randint(0, 520), rnd.randint(130, 360), rnd.randint(40, 90), rnd.randint(30, 70)))
+            pygame.draw.rect(s, (62, 58, 56), (0, 480, 580, 120))
+            for x in range(0, 580, 70):
+                pygame.draw.line(s, (50, 46, 44), (x, 480), (x - 20 + rnd.randint(0, 20), 600), 2)
+            pygame.draw.rect(s, (92, 92, 98), (0, 40, 580, 18))
+            for x in (40, 200, 360, 520):
+                pygame.draw.rect(s, (70, 70, 76), (x, 36, 8, 26))
+            pygame.draw.rect(s, (92, 92, 98), (60, 40, 16, 240))
+            pygame.draw.circle(s, (200, 60, 50), (68, 270), 14, 4)
+            pygame.draw.line(s, (200, 60, 50), (54, 270), (82, 270), 3)
+            pygame.draw.circle(s, (120, 170, 230), (68, 292 + int((t * 70) % 150)), 3)        # drip
+            pygame.draw.rect(s, (20, 26, 44), (400, 150, 120, 56))                              # window
+            pygame.draw.rect(s, (90, 70, 50), (400, 150, 120, 56), 4)
+            pygame.draw.polygon(s, (70, 76, 60), [(400, 206), (520, 206), (545, 480), (375, 480)])
+            for k, (bx, by, bw, bh) in enumerate(((30, 400, 96, 80), (40, 336, 74, 64), (440, 392, 96, 88))):
+                pygame.draw.rect(s, (150, 112, 70) if k < 2 else (190, 190, 196), (bx, by, bw, bh))
+                pygame.draw.rect(s, (96, 70, 40) if k < 2 else (120, 120, 130), (bx, by, bw, bh), 3)
+            pygame.draw.circle(s, (80, 90, 110), (488, 440), 30)                                # washer door
+            pygame.draw.circle(s, (130, 150, 180), (488, 440), 22, 3)
+            pygame.draw.rect(s, (230, 220, 190), (120, 168, 70, 100))                           # poster
+            pygame.draw.rect(s, (60, 50, 40), (120, 168, 70, 100), 3)
+            self.txt("CHAMP", 22, (180, 40, 40), (155, 190), "center", True)
+            pygame.draw.circle(s, (60, 60, 60), (155, 230), 14)
+            fl = 150 + int(30 * math.sin(t * 17) * (1 if int(t * 3) % 5 == 0 else 0.1))
+            pygame.draw.line(s, (80, 80, 80), (250, 112), (250, 150), 2)
+            glow(250, 160, 70, (255, 230, 150), fl // 2)
+            pygame.draw.circle(s, (255, 240, 180), (250, 160), 9)
+            pygame.draw.ellipse(s, (90, 36, 36), (180, 462, 200, 26))                           # rug
+        elif loc == 1:      # cheapskate gym
+            s.fill((62, 82, 68))
+            pygame.draw.rect(s, (48, 64, 54), (0, 360, 580, 120))
+            for _ in range(9):
+                pygame.draw.rect(s, (84, 106, 90), (rnd.randint(0, 540), rnd.randint(120, 340), rnd.randint(14, 40), rnd.randint(8, 24)))
+            for x in range(0, 580, 40):
+                for y in range(480, 600, 40):
+                    pygame.draw.rect(s, (84, 72, 62) if (x // 40 + y // 40) % 2 else (72, 62, 54), (x, y, 40, 40))
+            pygame.draw.rect(s, (110, 90, 60), (402, 124, 140, 216), 5)                         # cracked mirror
+            pygame.draw.rect(s, (140, 170, 182), (407, 129, 130, 206))
+            pygame.draw.lines(s, (80, 100, 110), False, [(440, 129), (462, 200), (432, 262), (478, 335)], 3)
+            pygame.draw.lines(s, (80, 100, 110), False, [(462, 200), (520, 230)], 2)
+            pygame.draw.rect(s, (110, 70, 40), (20, 392, 160, 10))                              # dumbbell rack
+            for x in (30, 170):
+                pygame.draw.rect(s, (80, 50, 30), (x, 400, 8, 80))
+            for i in range(5):
+                x = 36 + i * 28
+                pygame.draw.rect(s, (50, 50, 54), (x + 4, 380, 6, 12))
+                pygame.draw.circle(s, (40, 40, 44), (x, 386), 9)
+                pygame.draw.circle(s, (40, 40, 44), (x + 14, 386), 9)
+            pygame.draw.rect(s, (70, 40, 30), (430, 430, 110, 16))                              # bench + bar
+            pygame.draw.rect(s, (60, 60, 64), (440, 446, 8, 34))
+            pygame.draw.rect(s, (60, 60, 64), (524, 446, 8, 34))
+            pygame.draw.line(s, (170, 170, 176), (410, 396), (560, 396), 5)
+            for x in (418, 552):
+                pygame.draw.circle(s, (30, 30, 34), (x, 396), 20)
+            on = int(t * 9) % 13 != 0                                                           # flickering tube
+            pygame.draw.rect(s, (230, 240, 220) if on else (110, 116, 108), (60, 126, 150, 8))
+            if on:
+                glow(135, 140, 80, (220, 235, 210), 60)
+            pygame.draw.rect(s, (200, 180, 60), (40, 180, 110, 34), border_radius=4)
+            self.txt("NO REFUNDS", 18, (60, 50, 20), (95, 197), "center", True)
+            pygame.draw.circle(s, (230, 230, 230), (330, 160), 18)
+            pygame.draw.circle(s, (60, 60, 60), (330, 160), 18, 3)
+            pygame.draw.line(s, (60, 60, 60), (330, 160), (330, 148), 2)
+            pygame.draw.line(s, (60, 60, 60), (330, 160), (340, 164), 2)
+        elif loc == 2:      # neighbourhood boxing club
             s.fill((112, 52, 44))
-            for y in range(0, 480, 24):
+            for y in range(112, 400, 24):
                 pygame.draw.line(s, (80, 36, 30), (0, y), (580, y), 2)
                 for x in range((y // 24 % 2) * 30, 580, 60):
                     pygame.draw.line(s, (80, 36, 30), (x, y), (x, y + 24), 2)
-            pygame.draw.rect(s, (70, 60, 56), (0, 480, 580, 120))
-            for i in range(3):
-                pygame.draw.line(s, (230, 230, 230), (30, 390 + i * 26), (170, 380 + i * 26), 4)
-            self.txt("BOXING CLUB", 40, (240, 210, 120), (330, 125), bold=True)
-        elif loc == 3:  # rooftop
+            pygame.draw.rect(s, (74, 48, 34), (0, 400, 580, 80))
+            for x in range(0, 580, 48):
+                pygame.draw.line(s, (56, 36, 26), (x, 400), (x, 480), 2)
+            pygame.draw.rect(s, (120, 86, 56), (0, 480, 580, 120))
+            for y in range(480, 600, 22):
+                pygame.draw.line(s, (96, 68, 44), (0, y), (580, y), 2)
+            ring_ropes(360, 568, 330, (230, 230, 230))
+            pygame.draw.polygon(s, (60, 80, 130), [(350, 440), (580, 440), (590, 480), (340, 480)])
+            for i in range(11):                                                                  # pennants
+                x = i * 56
+                pygame.draw.polygon(s, [(230, 190, 60), (60, 140, 90), (200, 60, 60)][i % 3], [(x, 124), (x + 40, 124), (x + 20, 150)])
+            pygame.draw.line(s, (200, 200, 200), (0, 124), (580, 124), 2)
+            self.txt("BOXING CLUB", 40, (240, 210, 120), (100, 172), "midleft", True)
+            for x in (30, 92):                                                                   # hanging bags
+                pygame.draw.line(s, (60, 60, 60), (x + 20, 200), (x + 20, 230), 3)
+                pygame.draw.rect(s, (46, 30, 28), (x, 230, 40, 120), border_radius=14)
+            pygame.draw.rect(s, (70, 50, 40), (20, 380, 150, 12))                                # speed bag platform
+            for x in (60, 120):
+                pygame.draw.ellipse(s, (170, 50, 40), (x - 12, 392, 24, 32))
+        elif loc == 3:      # rooftop ring
             s.fill((14, 16, 40))
+            pygame.draw.rect(s, (22, 26, 62), (0, 112, 580, 140))
             for x, y, r in self.stars:
-                pygame.draw.circle(s, (230, 230, 255), (x, y), r)
+                if y > 100:
+                    c = 150 + int(80 * math.sin(t * 2 + x))
+                    pygame.draw.circle(s, (c, c, 255), (x, y), r)
+            pygame.draw.circle(s, (240, 240, 210), (500, 190), 26)
+            pygame.draw.circle(s, (14, 16, 40), (510, 184), 22)
             for i in range(9):
-                h = 90 + (i * 53) % 130
-                pygame.draw.rect(s, (24, 24, 52), (i * 66, 480 - h, 60, h))
-            pygame.draw.rect(s, (50, 50, 56), (0, 480, 580, 120))
-            for i in range(3):
-                pygame.draw.line(s, (220, 60, 60), (20, 400 + i * 22), (160, 390 + i * 22), 4)
-        elif loc == 4:  # pro arena
+                h = 110 + (i * 53) % 150
+                pygame.draw.rect(s, (24, 24, 52), (i * 66, 440 - h, 60, h))
+                for wy in range(440 - h + 10, 430, 22):
+                    for wx in range(i * 66 + 8, i * 66 + 52, 16):
+                        if rnd.random() < 0.45:
+                            pygame.draw.rect(s, (240, 210, 110), (wx, wy, 8, 10))
+            pygame.draw.rect(s, (20, 20, 44), (30, 250, 50, 40))                                 # water tower
+            for x in (36, 70):
+                pygame.draw.line(s, (20, 20, 44), (x, 290), (x - 6, 330), 4)
+            pygame.draw.line(s, (60, 60, 80), (540, 200), (540, 130), 3)
+            if int(t * 1.5) % 2:
+                glow(540, 128, 16, (255, 60, 60), 160)
+            pygame.draw.rect(s, (92, 66, 56), (0, 440, 580, 40))                                 # parapet
+            pygame.draw.rect(s, (110, 80, 66), (0, 436, 580, 8))
+            pygame.draw.rect(s, (52, 52, 60), (0, 480, 580, 120))
+            for x in range(0, 580, 120):
+                pygame.draw.line(s, (200, 200, 210), (x, 560), (x + 60, 560), 4)
+            for i in range(13):                                                                  # string lights
+                x = i * 48
+                y = 130 + int(14 * math.sin(i * 0.9))
+                pygame.draw.circle(s, [(255, 200, 80), (255, 110, 110), (120, 220, 255)][i % 3], (x, y), 5)
+                glow(x, y, 14, (255, 220, 120), 50)
+            ring_ropes(20, 160, 330, (220, 60, 60))
+            pygame.draw.rect(s, (70, 78, 90), (400, 370, 120, 80))                               # AC unit
+            pygame.draw.circle(s, (40, 44, 52), (440, 410), 22)
+        elif loc == 4:      # pro arena
             s.fill((18, 14, 26))
-            for x, y, b in self.crowd:
+            for i, (x, y, b) in enumerate(self.crowd):
                 if x < 580:
-                    pygame.draw.circle(s, (b, b // 2, b // 2), (x, y - 100), 10)
+                    pygame.draw.circle(s, (b, b // 2, b // 2 + 20), (x, y - 100), 10)
+                    if (t * 4 + i * 1.7) % 9 < 0.12:
+                        pygame.draw.circle(s, (255, 255, 255), (x, y - 106), 4)
             pygame.draw.rect(s, (40, 30, 50), (0, 480, 580, 120))
-            for x in (120, 440):
-                pygame.draw.polygon(s, (60, 60, 50), [(x, 0), (x - 90, 480), (x + 90, 480)])
-        else:  # dojo
-            s.fill((224, 202, 160))
+            pygame.draw.ellipse(s, (60, 46, 76), (90, 500, 400, 80), 3)
+            beam = pygame.Surface((580, 512), pygame.SRCALPHA)
+            for k, x in enumerate((110, 290, 470)):
+                a = 40 + int(18 * math.sin(t * 1.4 + k))
+                pygame.draw.polygon(beam, (255, 255, 210, a), [(x - 6, 112), (x + 6, 112), (x + 100, 480), (x - 100, 480)])
+            s.blit(beam, (0, 0))
+            pygame.draw.rect(s, (10, 10, 14), (180, 118, 220, 78), border_radius=6)
+            pygame.draw.rect(s, (60, 60, 70), (180, 118, 220, 78), 3, border_radius=6)
+            self.txt("FIGHT NIGHT", 34, (255, 80, 60) if int(t * 2) % 2 else (255, 190, 80), (290, 144), "center", True)
+            self.txt("PEON  vs  ???", 22, (230, 230, 240), (290, 176), "center")
+            ring_ropes(400, 570, 340, (200, 60, 60))
+            for x in (30, 70):
+                pygame.draw.rect(s, (120, 40, 60), (x, 124, 26, 120))
+        else:               # dojo
+            s.fill((228, 208, 166))
             for x in range(0, 580, 96):
-                pygame.draw.rect(s, (120, 80, 50), (x, 0, 6, 480))
-            for y in (120, 240, 360):
-                pygame.draw.line(s, (120, 80, 50), (0, y), (580, y), 4)
-            pygame.draw.rect(s, (160, 110, 70), (0, 480, 580, 120))
-            for y in range(480, 600, 24):
-                pygame.draw.line(s, (130, 86, 52), (0, y), (580, y), 2)
-            self.txt("DOJO", 48, (150, 40, 40), (400, 125), bold=True)
-            n = min(self.S["stu"], 14)
-            for i in range(n):
+                pygame.draw.rect(s, (110, 76, 48), (x, 112, 6, 368))
+                for y in range(112, 480, 46):
+                    pygame.draw.line(s, (196, 176, 138), (x + 6, y), (x + 96, y), 1)
+            for y in (150, 262, 374):
+                pygame.draw.line(s, (110, 76, 48), (0, y), (580, y), 4)
+            pygame.draw.rect(s, (90, 62, 40), (0, 440, 580, 40))
+            pygame.draw.rect(s, (170, 150, 96), (0, 480, 580, 120))                              # tatami
+            for x in range(0, 580, 116):
+                pygame.draw.line(s, (120, 104, 64), (x, 480), (x, 600), 3)
+            for y in (520, 560):
+                pygame.draw.line(s, (120, 104, 64), (0, y), (580, y), 2)
+            pygame.draw.rect(s, (240, 232, 214), (40, 160, 64, 180))                             # scroll
+            pygame.draw.rect(s, (60, 40, 30), (40, 160, 64, 180), 3)
+            self.txt("D", 40, (150, 30, 30), (72, 200), "center", True)
+            self.txt("O", 40, (150, 30, 30), (72, 240), "center", True)
+            self.txt("J", 40, (150, 30, 30), (72, 280), "center", True)
+            self.txt("O", 40, (150, 30, 30), (72, 320), "center", True)
+            for x in (180, 420):                                                                  # lanterns
+                pygame.draw.line(s, (60, 40, 30), (x, 112), (x, 140), 2)
+                glow(x, 165, 46, (255, 170, 80), 90 + int(20 * math.sin(t * 3 + x)))
+                pygame.draw.ellipse(s, (200, 50, 40), (x - 18, 140, 36, 50))
+            for i in range(3):                                                                    # bokken rack
+                pygame.draw.line(s, (120, 80, 50), (470 + i * 14, 470), (500 + i * 14, 340), 5)
+            pygame.draw.rect(s, (90, 62, 40), (462, 440, 80, 10))
+            pygame.draw.line(s, (110, 76, 48), (440, 118), (570, 150), 5)                        # blossom branch
+            for k in range(9):
+                pygame.draw.circle(s, (250, 190, 205), (450 + k * 14, 124 + k * 3 + (k % 2) * 8), 7)
+            for k in range(6):
+                px = (480 + k * 17 + 14 * math.sin(t + k)) % 580
+                pygame.draw.circle(s, (250, 190, 205), (int(px), int(150 + (t * 26 + k * 70) % 320)), 3)
+            self.txt("DOJO", 48, (150, 40, 40), (290, 116), "midtop", True)
+            for i in range(min(S["stu"], 14)):
                 x = 40 + (i % 7) * 78 + (i // 7) * 30
                 y = 530 + (i // 7) * 40 - 20
                 ph = math.sin(t * 6 + i)
                 pygame.draw.circle(s, (240, 220, 190), (x, y - 34), 9)
                 pygame.draw.line(s, (250, 250, 250), (x, y - 25), (x, y), 6)
                 pygame.draw.line(s, (250, 250, 250), (x, y - 20), (x + 14 + ph * 10, y - 22), 4)
+        # ---- progress you can SEE: trophies (wins), hanging gloves (glove level), sparring partners (reg)
+        for i in range(S["wins"]):
+            x = 26 + i * 30
+            pygame.draw.rect(s, (230, 190, 60), (x, 504, 14, 7))
+            pygame.draw.rect(s, (230, 190, 60), (x + 5, 497, 4, 8))
+            pygame.draw.polygon(s, (250, 215, 90), [(x - 3, 480), (x + 17, 480), (x + 13, 497), (x + 1, 497)])
+        for i in range(min(S["lvl"] // 2, 6)):
+            x = 20 + i * 26
+            pygame.draw.line(s, (180, 180, 180), (x, 112), (x, 124), 1)
+            pygame.draw.circle(s, (200, 50, 50), (x, 132), 8)
+            pygame.draw.circle(s, (200, 50, 50), (x + 10, 134), 8)
+        for i in range(min(S["reg"], 5)):
+            x, ph = 410 + i * 34, math.sin(t * 7 + i * 2)
+            col = (70 + i * 25, 90, 140)
+            pygame.draw.circle(s, (230, 200, 170), (x, 482), 8)
+            pygame.draw.line(s, col, (x, 490), (x, 512), 6)
+            pygame.draw.line(s, col, (x, 496), (x + 12 + ph * 8, 494), 4)
 
     def draw_meter(self, x, y, k):
         S, s = self.S, self.screen
         v, t = S[k], S["tier"][k]
-        col = (88, 194, 107) if v >= 50 else (242, 182, 50) if v >= 25 else (232, 80, 47)
         tag = "  AUTO" if t >= 3 else "  (assist)" if t == 2 else ""
         self.txt(NAMES[k].upper() + tag, 20, (235, 225, 210), (x, y))
-        pygame.draw.rect(s, (40, 34, 30), (x, y + 18, 170, 14), border_radius=6)
-        pygame.draw.rect(s, col, (x, y + 18, max(2, 170 * v / 100), 14), border_radius=6)
+        bar = pygame.Rect(x, y + 18, 170, 18)
+        pygame.draw.rect(s, (160, 30, 30), bar, border_radius=5)                    # red = what you've used up
+        if v > 0:
+            pygame.draw.rect(s, (60, 196, 92), (x, y + 18, max(4, 170 * v / 100), 18), border_radius=5)   # green = what's left
+        pygame.draw.rect(s, (240, 232, 220), bar, 2, border_radius=5)
+        self.txt(f"{int(v)}", 17, (255, 255, 255), bar.center, "center", True)
 
     def items(self):
         S, out = self.S, []
@@ -1966,18 +2237,20 @@ class Game:
             n = S["loc"] + 1
             if n < len(LOC):
                 lock = None if S["sp"] >= LOC_SP[n] else f"Needs {fmt(LOC_SP[n])} SP"
-                out.append(("Move to: " + LOC[n][0], f"+{fmt(LOC[n][1])} SP/sec", "loc", lock))
+                out.append(("Move to: " + LOC[n][0], f"Punches x{LOC[n][1]} (now x{LOC[S['loc']][1]}), bigger gym", "loc", lock))
             else:
                 out.append(("Best training ground", "You own the Dojo", "none", "MAX"))
             b = S["bag"] + 1
             if b < len(BAGS):
-                out.append((BAGS[b][0], f"x{BAGS[b][2]} punches, +{b * 6}% fight dmg. {BAGS[b][3]}", "bag", None))
+                out.append((BAGS[b][0], f"Punches x{BAGS[b][2]} (now x{BAGS[S['bag']][2]}), +{b * 6}% fight dmg", "bag", None))
             else:
                 out.append(("Best bag: " + BAGS[S["bag"]][0], "Nothing left to hit", "none", "MAX"))
-            out.append(("Hand Wraps & Gloves", f"Lv {S['lvl']}  stronger punches", "lvl", None))
-            out.append(("Training Regimen", f"Lv {S['reg']}  +10% passive SP", "reg", None))
+            cv, lv = self.click_val(), S["lvl"]
+            out.append(("Hand Wraps & Gloves", f"Lv {lv}: {fmt(cv)} -> {fmt(cv * ((2 + lv) * 1.1 / (1 + lv)))} per punch", "lvl", None))
+            unit = PARTNER_PS[S["loc"]] * HOME[S["home"]][5] * self.sp_mult()
+            out.append(("Sparring Partner", f"Lv {S['reg']}  +{fmt(unit)} SP/s each (passive)", "reg", None))
             if S["loc"] >= 5:
-                out.append(("Recruit Student", f"{S['stu']} students  +{STUDENT_PS} SP/s, +$1/s each", "stu", None))
+                out.append(("Recruit Student", f"{S['stu']} students  +{fmt(unit * STUDENT_MULT)} SP/s, +$0.5/s each", "stu", None))
             else:
                 out.append(("Recruit Student", "Unlocks in The Dojo", "stu", "Own Dojo"))
         elif self.tab == 1:
@@ -1991,11 +2264,16 @@ class Game:
             nxt = f"next {KT[K + 1]}" if K + 1 < len(KT) else "MAX"
             out.append((f"Knowledge Lv {K}", f"{S['kp']:.0f} study hrs ({nxt}h)  +{K * 5}% SP", "none", "STUDY"))
         elif self.tab == 2:
+            h = HOME[S["home"]]
+            out.append((f"Home: {h[0]}", f"Rent ${fmt(h[2])}/day  sleep x{h[3]}  train x{h[5]}", "none", "CURRENT"))
             n = S["home"] + 1
             if n < len(HOME):
-                out.append((f"Move to: {HOME[n][0]}", f"Sleep x{HOME[n][2]}, needs drain x{HOME[n][3]}", "home", None))
+                x = HOME[n]
+                out.append((f"Move to: {x[0]}", f"Rent ${fmt(x[2])}/day  sleep x{x[3]}  train x{x[5]}", "home", None))
             else:
-                out.append(("Best home: Penthouse", "You made it", "none", "MAX"))
+                out.append(("Best home: Mansion", "You made it", "none", "MAX"))
+            if S["home"] > 0:
+                out.append((f"Downsize: {HOME[S['home'] - 1][0]}", f"Rent falls to ${fmt(HOME[S['home'] - 1][2])}/day", "home_down", "FREE"))
             for key, nm, c, d, req in TOOLS:
                 if self.has(key):
                     out.append((nm, d, "none", "OWNED"))
@@ -2003,7 +2281,7 @@ class Game:
                     out.append((nm, d, "tool_" + key, None if S["home"] >= req else f"Home Lv {req}"))
         elif self.tab == 3:
             for i, (nm, pay, c, dg, o, cl) in enumerate(JOBS):
-                sub = f"${pay}/click  {hour_short(o)}-{hour_short(cl)}"
+                sub = f"${pay}/hr  {hour_short(o)}-{hour_short(cl)}  edu x{1 + 0.2 * S['deg']:.1f}"
                 if S["jobs"][i]:
                     out.append((nm, sub, "none" if S["job"] == i else f"jobs_{i}", "ACTIVE" if S["job"] == i else "SELECT"))
                 else:
@@ -2012,9 +2290,10 @@ class Game:
             for i, (nm, hrs, ch, mu, fe) in enumerate(GIGS):
                 lock = None if self.has("laptop") else "Needs Laptop"
                 out.append((f"Freelance: {nm}", f"{int(self.gig_chance(i) * 100)}% win -> ${fmt(base * mu)}  ({hrs}h)", f"gig_{i}", lock))
-            out.append(("Side Hustle", f"Lv {S['hus']}  +$0.5/sec each", "hus", None))
-            sp_inc = 0.004 * sum(PRIZE[:S["wins"]])
-            out.append(("Sponsors & Dues", f"+${fmt(sp_inc)}/s sponsors, +${fmt(S['stu'])}/s dues", "none", "INFO"))
+            inc = S["hus"] * 0.03 * 1.1 ** S["hus"] * (1 + 0.15 * self.sk("biz_side"))
+            out.append(("Side Hustle", f"Lv {S['hus']}  earning ${inc:.2f}/s (starts tiny!)", "hus", None))
+            sp_inc = 0.001 * sum(PRIZE[:S["wins"]])
+            out.append(("Sponsors & Dues", f"+${fmt(sp_inc)}/s sponsors, +${fmt(S['stu'] * 0.5)}/s dues", "none", "INFO"))
         elif self.tab == 4:
             for i, it in enumerate(SHOP):
                 out.append((it[0], it[8], f"buy_{i}", None if self.shop_open() else "Closed"))
@@ -2051,6 +2330,12 @@ class Game:
         top.fill((0, 0, 0, 150))
         s.blit(top, (0, 0))
         self.draw_bag()
+        if self.cfg["floaters"]:
+            for q in self.sparks:
+                pygame.draw.circle(s, (255, 220, 90), (int(q[0]), int(q[1])), max(1, int(q[4] * 7)))
+        if self.combo >= 3 and self.t - self.last_click < 0.9:
+            self.txt(f"COMBO x{self.combo}", min(46, 24 + self.combo), (255, 160, 60), (572, 170), "midright", True)
+            self.txt(f"+{int(min(self.combo, 30) * 3)}% power", 20, (255, 225, 170), (572, 200), "midright")
         for i in range(len(OPP)):
             col = (88, 194, 107) if i < S["wins"] else (255, 210, 60) if i == S["wins"] else (70, 70, 70)
             pygame.draw.circle(s, col, (24 + i * 28, 18), 10)
@@ -2064,6 +2349,8 @@ class Game:
             st, sc = "Sleeping...", (170, 190, 255)
         elif self.act == "study":
             st, sc = f"Studying ({S['kp']:.0f}h logged)", (130, 210, 255)
+        elif self.act == "work":
+            st, sc = f"Working: ${fmt(self.wage_hr())}/hr", (255, 210, 120)
         elif S["fatigue"]:
             st, sc = "FATIGUED", (255, 150, 60)
         elif S["tier"]["rest"] < 3 and (0 <= h < 2):
@@ -2081,30 +2368,40 @@ class Game:
             for p in self.pops:
                 self.txt(p[0], 32, p[4], (int(p[1]), int(p[2])), "center", True)
         e = self.eff()
+        plate = pygame.Surface((330, 46), pygame.SRCALPHA)
+        plate.fill((0, 0, 0, 120))
+        s.blit(plate, (115, 436))
         self.txt(f"Hit the {BAGS[S['bag']][0]} (SPACE)  +{fmt(self.click_val() * e)}", 24, (255, 255, 255), (280, 440), "midtop")
         self.txt(f"Training efficiency {int(e * 100)}%", 22,
                  (255, 255, 255) if e > 0.7 else (255, 120, 90), (280, 462), "midtop")
         if self.banner[1] > 0:
-            for li, line in enumerate(self.wrap(self.banner[0], 22, 560, True)[:2]):
-                self.txt(line, 22, (255, 220, 90), (290, 488 + li * 20), "center", True)
+            lines = self.wrap(self.banner[0], 22, 560, True)[:2]
+            bp = pygame.Surface((580, 14 + 20 * len(lines)), pygame.SRCALPHA)
+            bp.fill((0, 0, 0, 170))
+            s.blit(bp, (0, 482))
+            for li, line in enumerate(lines):
+                self.txt(line, 22, (255, 220, 90), (290, 498 + li * 20), "center", True)
         if self.act:
             ov = pygame.Surface((580, 400), pygame.SRCALPHA)
             ov.fill((10, 10, 40, 150) if self.act == "sleep" else (10, 50, 60, 130))
             s.blit(ov, (0, 112))
-            self.txt({"sleep": "Zzz...", "relax": "Relaxing...", "study": "Studying..."}[self.act], 72, (200, 220, 255), (290, 290), "center", True)
-            self.txt("(click the bag or the button to stop)", 22, (200, 220, 255), (290, 340), "center")
+            self.txt({"sleep": "Zzz...", "relax": "Relaxing...", "study": "Studying...", "work": "Working..."}[self.act], 72, (200, 220, 255), (290, 290), "center", True)
+            self.txt(f"Earned ${fmt(self.shift['cash'])} in {self.shift['hours']:.1f}h" if self.act == "work" else "(click the bag or the button to stop)", 26 if self.act == "work" else 22, (200, 220, 255), (290, 340), "center")
         # bottom action buttons
         c, n, _ = self.meal()
         jo = self.job_open(S["job"])
+        plan = self.sleep_plan()
         defs = [
-            ("sleep", "WAKE UP" if self.act == "sleep" else "SLEEP", "AUTO" if S["tier"]["rest"] >= 3 else "restore energy",
+            ("sleep", "WAKE UP" if self.act == "sleep" else "SLEEP",
+             "AUTO" if S["tier"]["rest"] >= 3 else ("3h nap" if plan[1] else f"until {hour_short(self.wake_hour())}"),
              S["tier"]["rest"] < 3, (60, 90, 190)),
             ("eat", "EAT", "AUTO" if S["tier"]["food"] >= 3 else f"${c}  +{n} food",
              S["tier"]["food"] < 3 and S["cash"] >= c and S["food"] < 97, (60, 150, 80)),
             ("relax", "STOP" if self.act == "relax" else "RELAX", "AUTO" if S["tier"]["spirit"] >= 3 else "restore spirit",
              S["tier"]["spirit"] < 3, (130, 80, 170)),
             ("study", "STOP" if self.act == "study" else "STUDY", f"x{self.study_mult():.1f} credit", True, (50, 130, 170)),
-            ("work", "WORK", f"+${fmt(self.work_val())}" if jo else f"opens {hour_short(JOBS[S['job']][4])}", jo, (170, 120, 30)),
+            ("work", "CLOCK OUT" if self.act == "work" else "WORK",
+             f"${fmt(self.wage_hr())}/hr" if jo else f"opens {hour_short(JOBS[S['job']][4])}", jo or self.act == "work", (170, 120, 30)),
         ]
         self.act_buttons = []
         for i, (act, label, sub, ok, col) in enumerate(defs):
@@ -2133,7 +2430,7 @@ class Game:
         for i, (title, sub, act, lock) in enumerate(its[off:off + 5]):
             r = pygame.Rect(600, 142 + i * 52, 340, 48)
             ok = act != "none" and self.can(act)
-            done = lock in ("OWNED", "ACTIVE", "DONE", "PASSED")
+            done = lock in ("OWNED", "ACTIVE", "DONE", "PASSED", "CURRENT")
             pygame.draw.rect(s, (232, 80, 47) if ok else (36, 70, 46) if done else (58, 49, 43), r, border_radius=8)
             fg = (255, 255, 255) if ok else (170, 220, 170) if done else (125, 111, 98)
             self.txt(title, 22, fg, (r.x + 10, r.y + 5), bold=True)
