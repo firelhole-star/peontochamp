@@ -6,7 +6,7 @@ PEON TO CHAMP - build kit
 No Python? Push this folder to GitHub; the Actions tab builds the exe (Artifacts -> PeonToChamp-exe).
 
 Files the game creates (in %APPDATA%\PeonToChamp\):
-  peon_save.json      your progress
+  peon_save.json      your progress (includes your play time)
   peon_settings.json  audio / display / graphics options and tutorial progress
-Delete them to start completely fresh.
-NOTE: this version rebalanced the economy (passive income, work shifts, rent). Old saves still load, but a fresh start is recommended.
+Delete them to start completely fresh. Older saves still load.
+NOTE: fights are much harder in this version - invest in the FIGHTER and GLOVES skill branches.

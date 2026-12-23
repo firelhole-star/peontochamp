@@ -32,6 +32,7 @@ import time
 from array import array
 
 import pygame
+from pygame import gfxdraw
 
 W, H = 960, 600
 FPS = 60
@@ -101,6 +102,32 @@ OPP = [
 ]
 
 
+# Per-opponent difficulty, index 0 (Scrapper) .. 7 (CLANKER). Reaction time gets tighter every round.
+DIFF = dict(
+    tell=[0.90, 0.72, 0.58, 0.46, 0.38, 0.34, 0.30, 0.28],       # wind-up (your warning) in seconds
+    jit=[0.04, 0.10, 0.14, 0.18, 0.22, 0.24, 0.26, 0.28],        # random variation, so you can't learn the rhythm
+    cw=[0.16, 0.13, 0.105, 0.085, 0.072, 0.064, 0.058, 0.052],    # counter window: the last slice before the strike
+    feint=[0, 0, 0.06, 0.10, 0.14, 0.16, 0.20, 0.24],           # chance of a fake wind-up
+    adapt=[0, 0, 0, 0.12, 0.20, 0.30, 0.40, 0.55],              # chance he reads your dodge / block habits
+    riposte=[0, 0, 0.05, 0.10, 0.15, 0.20, 0.28, 0.35],         # chance he punishes you for mashing at his guard
+    rec=[1.0, 0.9, 0.78, 0.66, 0.55, 0.46, 0.38, 0.32],         # opening after you dodge
+    rec_hit=[0.7, 0.62, 0.55, 0.48, 0.42, 0.36, 0.30, 0.26],    # opening after his punch lands
+    stun=[0.8, 0.7, 0.6, 0.5, 0.42, 0.36, 0.30, 0.26],         # stun after a counter
+    cmult=[2.0, 2.0, 1.8, 1.7, 1.6, 1.5, 1.4, 1.3],             # counter damage multiplier
+    smult=[1.3, 1.25, 1.2, 1.15, 1.1, 1.05, 1.0, 1.0],             # damage vs a stunned fighter
+    guard=[0.25, 0.22, 0.18, 0.14, 0.10, 0.07, 0.04, 0.02],     # damage vs his guard
+    idle=[(0.9, 1.5), (0.8, 1.3), (0.65, 1.1), (0.5, 0.9), (0.4, 0.75), (0.32, 0.6), (0.25, 0.48), (0.2, 0.38)],
+    chain=[0, 1, 1, 1, 2, 2, 2, 2], combo=[0.0, 0.10, 0.14, 0.18, 0.22, 0.24, 0.27, 0.30],
+    atk=[9, 12, 15, 18, 21, 24, 27, 30],
+    hp=[100, 130, 165, 205, 250, 300, 340, 400],                # bosses take a real fight to bring down
+)
+PATTERNS = [None, ["hookL", "hookR"], ["jab", "hookL", "hookR"], ["hookR", "hookL", "jab"], ["jab", "jab", "hookL"],
+            ["hookL", "hookR", "heavy"], ["jab", "hookR", "hookL", "heavy"], None]   # learnable combos (the robot improvises)
+for _i, _o in enumerate(OPP):
+    for _k, _v in DIFF.items():
+        _o[_k] = _v[_i]
+
+
 def clamp(x, a, b):
     return max(a, min(b, x))
 
@@ -119,44 +146,114 @@ def fmt(n):
 
 
 # ----------------------------------------------------------------- fight logic
+# ----------------------------------------------------------------- modern look: cached gradients, soft shadows, glows
+_GRAD, _SHADOW, _GLOW = {}, {}, {}
+
+
+def mix(a, b, t):
+    return tuple(int(a[i] + (b[i] - a[i]) * t) for i in range(3))
+
+
+def shade(c, f):
+    return tuple(int(clamp(v * f, 0, 255)) for v in c[:3])
+
+
+def vgrad(w, h, top, bot, radius=0):
+    key = (w, h, top, bot, radius)
+    g = _GRAD.get(key)
+    if g is None:
+        g = pygame.Surface((w, h), pygame.SRCALPHA)
+        for y in range(h):
+            pygame.draw.line(g, mix(top, bot, y / max(1, h - 1)) + (255,), (0, y), (w, y))
+        if radius:
+            m = pygame.Surface((w, h), pygame.SRCALPHA)
+            pygame.draw.rect(m, (255, 255, 255, 255), (0, 0, w, h), border_radius=radius)
+            g.blit(m, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+        _GRAD[key] = g
+    return g
+
+
+def soft_shadow(w, h, radius=10, spread=8, alpha=110):
+    key = (w, h, radius, spread, alpha)
+    sh = _SHADOW.get(key)
+    if sh is None:
+        big = pygame.Surface((w + spread * 2, h + spread * 2), pygame.SRCALPHA)
+        pygame.draw.rect(big, (0, 0, 0, alpha), (spread, spread, w, h), border_radius=radius)
+        small = pygame.transform.smoothscale(big, (max(2, big.get_width() // 4), max(2, big.get_height() // 4)))
+        sh = pygame.transform.smoothscale(small, big.get_size())
+        _SHADOW[key] = sh
+    return sh
+
+
+def glow_dot(r, col, strength=1.0):
+    key = (r, col, strength)
+    g = _GLOW.get(key)
+    if g is None:
+        g = pygame.Surface((r * 2, r * 2), pygame.SRCALPHA)
+        for rad in range(r, 0, -1):
+            a = int(255 * strength * (1 - rad / r) ** 2)
+            pygame.draw.circle(g, col + (min(255, a),), (r, r), rad)
+        _GLOW[key] = g
+    return g
+
+
+def aa_circle(surf, x, y, r, col):
+    x, y, r = int(x), int(y), max(1, int(r))
+    gfxdraw.aacircle(surf, x, y, r, col)
+    gfxdraw.filled_circle(surf, x, y, r, col)
+
+
+def aa_poly(surf, pts, col):
+    pts = [(int(x), int(y)) for x, y in pts]
+    gfxdraw.aapolygon(surf, pts, col)
+    gfxdraw.filled_polygon(surf, pts, col)
+
+
+def ease_out(t):
+    t = clamp(t, 0.0, 1.0)
+    return 1 - (1 - t) ** 3
+
+
+
 class Fight:
     STRIKE = 0.22
 
     def __init__(self, idx, sp, cond=1.0, perks=None):
         p = self.p = perks or dict(dmg=1.0, counter=0.0, dodge=0.0, taken=1.0, hp=0, cool=0.0, wind=0)
-        self.idx = idx
-        self.o = OPP[idx]
+        self.idx, self.o = idx, OPP[idx]
         r = max(sp, 1) / self.o["p"]
         self.r = r
-        self.dealt = 7 * clamp(math.sqrt(r), 0.4, 2.5) * (0.6 + 0.4 * cond) * p["dmg"]
-        self.taken = self.o["atk"] * clamp(1 / math.sqrt(r), 0.55, 1.9) * (1.4 - 0.4 * cond) * p["taken"]
-        self.maxhp = 100 + 12 * idx
-        self.hp = self.maxhp
+        self.dealt = 4.2 * clamp(math.sqrt(r), 0.5, 1.6) * (0.6 + 0.4 * cond) * p["dmg"]
+        self.taken = self.o["atk"] * clamp(1 / math.sqrt(r), 0.7, 1.6) * (1.4 - 0.4 * cond) * p["taken"]
+        self.maxhp = self.hp = self.lag = float(self.o["hp"])
         self.maxphp = 100.0 + p["hp"]
         self.php = self.maxphp
         self.wind_used = False
         self.mode = "intro"       # intro / fight / end
         self.t = 1.6
         self.result = None
-        self.ost = "idle"         # idle / windup / strike / recover / stunned
+        self.ost = "idle"         # idle / windup / feint / strike / recover / stunned
         self.ot = random.uniform(*self.o["idle"]) + 0.5
         self.move = "jab"
         self.wdur = 1.0
+        self.feint = False
         self.checked = False
-        self.combo = 0
+        self.chain_n, self.chain_i, self.dodged = 1, 0, False
+        self.rage, self.phase = 1.0, 0
         self.pos = 0
-        self.dodge_t = 0.0
-        self.dodge_cd = 0.0
+        self.dodge_t = self.dodge_cd = 0.0
+        self.last_dodge = (0, -99.0)
         self.block = False
-        self.cool = 0.0
-        self.pL = 0.0
-        self.pR = 0.0
+        self.block_hist = 0.0
+        self.guard_broken = 0.0
+        self.stam, self.stam_delay = 100.0, 0.0
+        self.cool = self.rattled = self.hitstun = 0.0
+        self.pL = self.pR = 0.0
         self.ox = 0.0
-        self.msg = ""
-        self.msg_t = 0.0
+        self.msg, self.msg_t = "", 0.0
         self.hurt = 0.0           # opponent hit-flash
         self.flash = 0.0          # player hit-flash
-        self.anim = 0.0
+        self.anim = self.clock = 0.0
         self.events = [("bell",)]
 
     # --- helpers
@@ -164,11 +261,43 @@ class Fight:
         self.msg, self.msg_t = text, t
 
     def counter_window(self):
-        return min(0.28 + self.p["counter"], self.wdur * 0.6)
+        """Seconds before the strike in which a punch counts as a COUNTER. Shrinks every round."""
+        return min(self.o["cw"] + 0.75 * self.p["counter"], self.wdur * 0.6)
 
-    def start_windup(self, fast=False):
-        self.move = random.choice(self.o["moves"])
-        self.wdur = self.o["wind"] * (1.3 if self.move == "heavy" else 1.0) * (0.8 if fast else 1.0)
+    def counter_live(self):
+        return self.ost == "windup" and not self.feint and self.ot <= self.counter_window()
+
+    def pick_move(self):
+        o = self.o
+        pat = PATTERNS[self.idx]
+        if random.random() < o["adapt"]:                       # smarter fighters read your habits
+            if self.block_hist > 0.8:
+                return "heavy"                                  # you keep blocking? here's a heavy
+            d, t0 = self.last_dodge
+            if d and self.clock - t0 < 3.0:
+                return "hookL" if d == -1 else "hookR"          # you keep dodging one way? caught
+        return random.choice(o["moves"])
+
+    def start_attack(self):
+        """Begin an attack. Sometimes it's a multi-hit chain that keeps coming even if you dodge."""
+        o, pat = self.o, PATTERNS[self.idx]
+        self.chain_n, self.chain_i = 1, 0
+        if o["chain"] and random.random() < o["combo"]:
+            self.chain_n = random.randint(2, o["chain"] + 1)
+            if pat:
+                self.start_windup(forced=pat[0], chain=True)
+                return
+        self.start_windup()
+
+    def start_windup(self, fast=False, forced=None, chain=False):
+        o = self.o
+        self.move = forced or self.pick_move()
+        base = o["tell"] * (1.3 if self.move == "heavy" else 1.0) * self.rage
+        if fast:
+            base = max(0.22, base * 0.85)
+        base *= 1 + random.uniform(-o["jit"], o["jit"]) * (0.3 if fast else 1.0)   # no rhythm to memorise
+        self.wdur = max(0.16, base)
+        self.feint = (not fast) and (not chain) and forced is None and self.chain_n == 1 and random.random() < o["feint"]
         self.ost, self.ot = "windup", self.wdur
 
     # --- input
@@ -187,28 +316,59 @@ class Fight:
             self.finish("lose")
 
     def dodge(self, d):
-        if self.dodge_t <= 0 and self.dodge_cd <= 0 and not self.block:
-            self.pos, self.dodge_t = d, 0.4 + self.p["dodge"]
+        if self.dodge_t <= 0 and self.dodge_cd <= 0 and not self.block and self.rattled <= 0 and self.hitstun <= 0:
+            self.stam, self.stam_delay = max(0.0, self.stam - 6), 0.4
+            self.pos, self.dodge_t = d, 0.34 + self.p["dodge"]
+            self.last_dodge = (d, self.clock)
 
     def punch(self, side):
-        if self.cool > 0 or self.pos != 0 or self.block:
+        if self.cool > 0 or self.pos != 0 or self.block or self.rattled > 0 or self.hitstun > 0:
             return
-        self.cool = max(0.12, 0.28 - self.p["cool"])
+        o = self.o
+        tired = self.stam < 10                                  # mashing burns stamina
+        self.stam, self.stam_delay = max(0.0, self.stam - 10), 0.5
+        self.cool = max(0.12, 0.28 - self.p["cool"]) * (2.0 if tired else 1.0)
         if side == "L":
             self.pL = 0.18
         else:
             self.pR = 0.18
-        mult = {"idle": 0.25, "windup": 0.4, "strike": 0.3, "recover": 1.0, "stunned": 1.8}[self.ost]
-        if self.ost == "windup" and self.ot <= self.counter_window():
-            mult = 2.2
-            self.ost, self.ot = "stunned", 1.3
-            self.say("COUNTER!", 0.9)
-            self.events.append(("counter",))
-        elif mult >= 1.0:
-            self.say("OPEN!" if self.ost == "recover" else "STUNNED!", 0.5)
-        self.hp -= self.dealt * mult
-        self.events.append(("punch", mult))
-        self.hurt = 0.15
+        st, mult = self.ost, 0.0
+        if st == "idle":
+            mult = o["guard"]                                   # he's guarding: chip damage at best
+            if random.random() < o["riposte"] and not tired:
+                self.say("RIPOSTE!", 0.6)
+                self.events.append(("riposte",))
+                self.start_windup(fast=True, forced="jab")      # and he punishes the mash
+        elif st == "windup":
+            if self.feint:
+                self.rattled = 0.45
+                self.say("BAITED!", 0.7)
+                self.events.append(("bait",))
+            elif self.counter_live():
+                mult = o["cmult"]
+                self.ost, self.ot = "stunned", o["stun"]
+                self.stam = min(100.0, self.stam + 15)
+                self.php = min(self.maxphp, self.php + 5)           # a clean counter steadies you
+                self.say("COUNTER!", 0.9)
+                self.events.append(("counter",))
+            else:
+                self.rattled = 0.25 + 0.03 * self.idx            # too early: you overcommit
+                self.say("TOO EARLY!", 0.7)
+                self.events.append(("early",))
+        elif st == "strike":
+            mult = 0.2
+        elif st == "recover":
+            mult = 1.0
+            self.say("OPEN!", 0.5)
+        elif st == "stunned":
+            mult = o["smult"]
+        if tired:
+            mult *= 0.5
+        dmg = self.dealt * mult
+        self.hp -= dmg
+        self.events.append(("punch", mult, dmg))
+        if mult > 0:
+            self.hurt = 0.15
         if self.hp <= 0:
             self.hp = 0
             self.finish("win")
@@ -219,14 +379,16 @@ class Fight:
 
     # --- update
     def update(self, dt, block_held):
+        o = self.o
         self.anim += dt
         self.msg_t = max(0, self.msg_t - dt)
         self.hurt = max(0, self.hurt - dt)
         self.flash = max(0, self.flash - dt)
         self.pL = max(0, self.pL - dt)
         self.pR = max(0, self.pR - dt)
-        target = -self.pos * 80
-        self.ox += (target - self.ox) * min(1, dt * 14)
+        self.ox += (-self.pos * 80 - self.ox) * min(1, dt * 14)
+        if self.lag > self.hp:
+            self.lag = max(self.hp, self.lag - 35 * dt)
 
         if self.mode == "intro":
             self.t -= dt
@@ -237,52 +399,88 @@ class Fight:
             self.t -= dt
             return self.result if self.t <= 0 else None
 
-        self.block = bool(block_held) and self.dodge_t <= 0
+        self.clock += dt
         self.cool = max(0, self.cool - dt)
+        self.rattled = max(0, self.rattled - dt)
+        self.hitstun = max(0, self.hitstun - dt)
+        self.guard_broken = max(0, self.guard_broken - dt)
         self.dodge_cd = max(0, self.dodge_cd - dt)
+        want = bool(block_held) and self.dodge_t <= 0 and self.hitstun <= 0 and self.guard_broken <= 0 and self.stam > 0
+        self.block = want
+        self.block_hist = clamp(self.block_hist + (1.0 if want else -0.5) * dt, 0.0, 2.0)
+        if want:
+            self.stam = max(0.0, self.stam - 12 * dt)
+            if self.stam <= 0:
+                self.guard_broken = 0.9
+                self.say("GUARD BROKEN!", 0.9)
+                self.events.append(("guardbreak",))
+        elif self.stam_delay > 0:
+            self.stam_delay -= dt
+        else:
+            self.stam = min(100.0, self.stam + 18 * dt)
         if self.dodge_t > 0:
             self.dodge_t -= dt
             if self.dodge_t <= 0:
-                self.pos, self.dodge_cd = 0, 0.12
+                self.pos, self.dodge_cd = 0, 0.10
+        hpf = self.hp / self.maxhp                                # bosses get angrier as they get hurt
+        if self.idx >= 2 and hpf <= 0.5 and self.phase < 1:
+            self.phase, self.rage = 1, 0.88
+            self.say("ENRAGED!", 1.1)
+            self.events.append(("rage",))
+        if self.idx >= 5 and hpf <= 0.25 and self.phase < 2:
+            self.phase, self.rage = 2, 0.78
+            self.say("FINAL FURY!", 1.1)
+            self.events.append(("rage",))
 
         self.ot -= dt
-        if self.ost == "idle" and self.ot <= 0:
-            self.start_windup()
-        elif self.ost == "windup" and self.ot <= 0:
-            self.ost, self.ot, self.checked = "strike", self.STRIKE, False
-        elif self.ost == "strike":
+        st = self.ost
+        if st == "idle" and self.ot <= 0:
+            self.start_attack()
+        elif st == "windup" and self.ot <= 0:
+            if self.feint:                                        # a fake: no strike, then the real one
+                self.feint = False
+                self.ost, self.ot = "feint", 0.2
+                self.events.append(("feint",))
+            else:
+                self.ost, self.ot, self.checked = "strike", self.STRIKE, False
+        elif st == "feint" and self.ot <= 0:
+            self.start_windup(fast=True)
+        elif st == "strike":
             if not self.checked and self.ot <= self.STRIKE / 2:
                 self.checked = True
                 self.resolve_hit()
                 if self.mode == "end":
                     return None
-            if self.ot <= 0:
-                if self.combo > 0:
-                    self.combo -= 1
-                    self.start_windup(fast=True)
+            if self.ost == "strike" and self.ot <= 0:
+                if self.chain_i + 1 < self.chain_n:
+                    self.chain_i += 1
+                    pat = PATTERNS[self.idx]
+                    self.start_windup(fast=True, forced=(pat[self.chain_i % len(pat)] if pat else None))
                 else:
-                    self.ost, self.ot = "recover", 0.7
-        elif self.ost in ("recover", "stunned") and self.ot <= 0:
-            self.ost, self.ot = "idle", random.uniform(*self.o["idle"])
+                    self.chain_n, self.chain_i = 1, 0
+                    self.ost, self.ot = "recover", (o["rec"] if self.dodged else o["rec_hit"]) * self.rage
+        elif st in ("recover", "stunned") and self.ot <= 0:
+            self.ost, self.ot = "idle", random.uniform(*o["idle"]) * self.rage
         return None
 
     def resolve_hit(self):
-        m, p = self.move, self.pos
+        o, m, p = self.o, self.move, self.pos
         evaded = (m == "hookL" and p == 1) or (m == "hookR" and p == -1) or (m in ("jab", "heavy") and p != 0)
+        self.dodged = evaded
         if evaded:
             self.say("DODGE!", 0.5)
             self.events.append(("dodge",))
-            self.combo = 0
-            self.ost, self.ot = "recover", 1.0
             return
-        dmg = self.taken * {"jab": 0.8, "hookL": 1.0, "hookR": 1.0, "heavy": 1.7}[m]
+        dmg = self.taken * {"jab": 0.8, "hookL": 1.0, "hookR": 1.0, "heavy": 1.7}[m] * (0.85 if self.chain_i > 0 else 1.0)
         if self.block:
             dmg *= 0.5 if m == "heavy" else 0.25
+            self.stam = max(0.0, self.stam - 15)
             self.say("BLOCKED", 0.4)
             self.events.append(("block",))
         else:
             self.flash = 0.25
-            self.events.append(("hurt",))
+            self.hitstun = 0.22 + 0.01 * self.idx
+            self.events.append(("hurt", dmg))
         self.php -= dmg
         if self.php <= 0:
             if self.p["wind"] and not self.wind_used:
@@ -292,11 +490,6 @@ class Fight:
             else:
                 self.php = 0
                 self.finish("lose")
-        else:
-            if random.random() < self.o["combo"]:
-                self.combo = 1
-            else:
-                self.combo = 0
 
 
 # ----------------------------------------------------------------- settings, offline rules, tutorial
@@ -337,7 +530,7 @@ TUTORIAL = [
                         "Time is paused while you browse."]),
     ("Fighting", ["Press FIGHT when your SP is close to your opponent's Power.",
                   "Dodge AWAY from the punch, block with DOWN, punch with Z and X.",
-                  "Punch in the last instant of a wind-up for a COUNTER. Punch right after a whiff for full damage."]),
+                  "Rounds get faster and trickier: fakes, combos and fighters who read your habits. A COUNTER means punching in the last split-second of a REAL wind-up (the glove flashes). Too early and you get caught. Punch right after a whiff for full damage."]),
     ("Saving & Offline Progress", ["The game autosaves. Open the menu any time with ESC to save, change settings or replay this guide.",
                                    "While the game is closed you still earn a trickle of SP and cash from your upgrades: 2% of your passive rate,",
                                    "up to 4 hours of credit per day. A small thank-you, not a replacement for playing."]),
@@ -353,6 +546,12 @@ def load_cfg():
     except Exception:
         pass
     return cfg
+
+
+def hms(sec):
+    sec = int(max(0, sec))
+    h, m, x = sec // 3600, (sec % 3600) // 60, sec % 60
+    return f"{h}h {m:02d}m {x:02d}s" if h else f"{m}m {x:02d}s"
 
 
 def dur_str(sec):
@@ -788,6 +987,15 @@ class Game:
         self.bag_v = 0.0
         self.bag_cache = {}
         self.combo, self.last_click, self.sparks = 0, -9.0, []
+        self.real_dt = None
+        self.rings = []
+        self.fx, self.crowd_e, self.hitstop, self.shake_t, self.f_ready = [], 0.0, 0.0, 0.0, False
+        self.motes = [[random.uniform(20, 560), random.uniform(130, 480), random.uniform(-6, 6), random.uniform(-10, -3),
+                       random.uniform(1, 2.4), random.uniform(0, 6)] for _ in range(16)]
+        self.disp_sp, self.disp_cash = self.S["sp"], self.S["cash"]
+        self.tab_ind = 597.0
+        self.fade, self._last_mode, self._fade_surf = 1.0, "train", None
+        self._b_text, self._b_t0 = "", -9.0
         self.sleep_left, self.nap, self.shift = 0.0, False, dict(cash=0.0, hours=0.0)
         self.t = 0.0
         self.banner = ("", 0.0)
@@ -803,9 +1011,9 @@ class Game:
         self.ui, self.drag, self.snap, self.toast = [], None, None, ("", 0.0)
         self.set_tab, self.tut_page, self.tut_back, self.confirm_reset = 0, 0, "train", False
         self.delayed = []
-        self.screen.fill((20, 16, 14))
-        self.txt("PEON TO CHAMP", 64, (242, 182, 50), (W // 2, 260), "center", True)
-        self.txt("Loading sounds...", 28, (162, 145, 127), (W // 2, 330), "center")
+        self.screen.fill((10, 13, 24))
+        self.txt("PEON TO CHAMP", 64, (255, 198, 70), (W // 2, 260), "center", True)
+        self.txt("Loading sounds...", 28, (143, 156, 188), (W // 2, 330), "center")
         self.present()
         self.audio = Audio(self.cfg)
         self.audio.build()
@@ -829,6 +1037,8 @@ class Game:
             data["jobs"] = (jobs + [0] * len(JOBS))[:len(JOBS)]
             self.S.update(data)
             self.S["tier"] = tier
+            for k, v in dict(clicks=0, passouts=0, won=0, lost=0).items():
+                self.S["stats"].setdefault(k, v)
         except Exception:
             pass
 
@@ -842,7 +1052,7 @@ class Game:
 
     # --- display / settings / audio plumbing
     def default_state(self):
-        return dict(sp=0.0, cash=0.0, kp=0.0, lvl=0, reg=0, loc=0, stu=0, wins=0, hus=0, home=0, bag=0, job=0, jobs=[1, 0, 0, 0, 0, 0, 0], own=[], deg=0, fail_day=0, sk={}, rest=100.0, food=100.0, spirit=100.0, buff=[1.0, 0.0], crash=0, bname="", tier=dict(rest=0, food=0, spirit=0), clock=8.0, day=1, fatigue=False, off_total=dict(secs=0.0, sp=0.0, cash=0.0), off_log=[], off_last={}, last_seen=0.0, late_days=0)
+        return dict(sp=0.0, cash=0.0, kp=0.0, lvl=0, reg=0, loc=0, stu=0, wins=0, hus=0, home=0, bag=0, job=0, jobs=[1, 0, 0, 0, 0, 0, 0], own=[], deg=0, fail_day=0, sk={}, rest=100.0, food=100.0, spirit=100.0, buff=[1.0, 0.0], crash=0, bname="", tier=dict(rest=0, food=0, spirit=0), clock=8.0, day=1, fatigue=False, off_total=dict(secs=0.0, sp=0.0, cash=0.0), off_log=[], off_last={}, last_seen=0.0, late_days=0, play_s=0.0, finish_s=0.0, stats=dict(clicks=0, passouts=0, won=0, lost=0))
 
     def apply_display(self):
         try:
@@ -868,7 +1078,7 @@ class Game:
         nw, nh = int(W * sc), int(H * sc)
         dx = dy = 0
         f = getattr(self, "fight", None)
-        if self.mode == "fight" and f and f.flash > 0 and self.cfg["shake"]:
+        if self.mode == "fight" and f and (f.flash > 0 or self.shake_t > 0) and self.cfg["shake"]:
             dx, dy = random.randint(-6, 6), random.randint(-4, 4)
         ox, oy = (ww - nw) // 2, (wh - nh) // 2
         self.view = (ox, oy, sc)
@@ -898,6 +1108,7 @@ class Game:
         self.audio.play(name, vol)
 
     def fight_sfx(self, ev):
+        self.fight_fx(ev)
         k = ev[0]
         if k == "bell":
             self.snd("bell")
@@ -906,6 +1117,12 @@ class Game:
             self.snd("thud_hard" if ev[1] >= 1.8 else "thud" if ev[1] >= 1.0 else "thud_soft", 1.0 if ev[1] >= 1.0 else 0.7)
         elif k == "counter":
             self.snd("roar_short", 1.0)
+        elif k in ("early", "bait", "guardbreak"):
+            self.snd("block", 0.9)
+        elif k == "rage":
+            self.snd("roar_long", 0.7)
+        elif k in ("feint", "riposte"):
+            self.snd("swish", 0.8)
         elif k == "dodge":
             self.snd("swish")
             self.delayed.append([0.12, "roar_short", 0.8])
@@ -1106,29 +1323,35 @@ class Game:
                 return
 
     # --- menu / settings / tutorial drawing
-    def ui_btn(self, rect, label, key, enabled=True, col=(232, 80, 47), size=26):
+    def ui_btn(self, rect, label, key, enabled=True, col=(255, 102, 66), size=26):
         r = pygame.Rect(rect)
-        c = col if enabled else (58, 49, 43)
-        if enabled and r.collidepoint(self.mouse()):
-            c = tuple(min(255, x + 28) for x in c)
-        pygame.draw.rect(self.screen, c, r, border_radius=10)
-        self.txt(label, size, (255, 255, 255) if enabled else (125, 111, 98), r.center, "center", True)
+        hov = enabled and r.collidepoint(self.mouse())
+        if enabled:
+            top, bot = shade(col, 1.18), shade(col, 0.78)
+            self.card(r, top, bot, 12, mix(top, (255, 255, 255), 0.3), hover=hov, lift=1 if hov else 0)
+        else:
+            self.card(r, (44, 52, 78), (30, 36, 58), 12, (58, 68, 98), shadow=False)
+        self.txt(label, size, (255, 255, 255) if enabled else (110, 122, 154), r.center, "center", True, sh=enabled)
         if enabled:
             self.ui.append((r, "btn", key))
 
     def ui_toggle(self, x, y, label, key, w=420):
         on = self.cfg[key]
-        self.txt(label, 26, (235, 225, 210), (x, y + 8))
-        self.ui_btn((x + w - 110, y, 110, 40), "ON" if on else "OFF", key, True, (60, 150, 80) if on else (110, 60, 60), 24)
+        self.txt(label, 26, (230, 236, 248), (x, y + 8))
+        self.ui_btn((x + w - 110, y, 110, 40), "ON" if on else "OFF", key, True, (46, 170, 110) if on else (110, 60, 60), 24)
 
     def ui_slider(self, x, y, w, key, label):
         v = self.cfg[key]
         s = self.screen
-        self.txt(f"{label}", 26, (235, 225, 210), (x, y - 34))
-        self.txt(f"{v}%", 26, (242, 182, 50), (x + w, y - 34), "topright", True)
-        pygame.draw.rect(s, (58, 49, 43), (x, y, w, 12), border_radius=6)
-        pygame.draw.rect(s, (232, 80, 47), (x, y, max(4, w * v / 100), 12), border_radius=6)
-        pygame.draw.circle(s, (255, 235, 200), (int(x + w * v / 100), y + 6), 13)
+        self.txt(f"{label}", 26, (230, 236, 248), (x, y - 34), sh=True)
+        self.txt(f"{v}%", 26, (255, 198, 70), (x + w, y - 34), "topright", True, sh=True)
+        pygame.draw.rect(s, (30, 36, 58), (x, y, w, 12), border_radius=6)
+        fw = max(8, int(w * v / 100))
+        s.blit(vgrad(fw, 12, (255, 140, 96), (224, 78, 48), 6), (x, y))
+        kx = int(x + w * v / 100)
+        s.blit(glow_dot(22, (255, 130, 90), 0.8 if self.drag and self.drag[0] == key else 0.45), (kx - 22, y + 6 - 22))
+        aa_circle(s, kx, y + 6, 12, (255, 255, 255))
+        aa_circle(s, kx, y + 6, 7, (255, 112, 74))
         self.ui.append((pygame.Rect(x - 14, y - 12, w + 28, 36), "slider", (key, x, w)))
 
     def draw_overlay_mode(self):
@@ -1136,7 +1359,7 @@ class Game:
         if self.snap is not None:
             s.blit(self.snap, (0, 0))
         else:
-            s.fill((20, 16, 14))
+            s.fill((10, 13, 24))
         dim = pygame.Surface((W, H), pygame.SRCALPHA)
         dim.fill((0, 0, 0, 190))
         s.blit(dim, (0, 0))
@@ -1147,28 +1370,26 @@ class Game:
     def draw_menu(self):
         s = self.screen
         pn = pygame.Rect(W // 2 - 210, 70, 420, 470)
-        pygame.draw.rect(s, (28, 24, 22), pn, border_radius=16)
-        pygame.draw.rect(s, (90, 74, 62), pn, 2, border_radius=16)
-        self.txt("PAUSED", 56, (242, 182, 50), (W // 2, 112), "center", True)
+        self.card(pn, (30, 38, 66), (15, 19, 36), 18, (84, 98, 138))
+        self.txt("PAUSED", 56, (255, 198, 70), (W // 2, 112), "center", True)
         if self.toast[1] > 0:
-            self.txt(self.toast[0], 22, (88, 194, 107), (W // 2, 152), "center", True)
+            self.txt(self.toast[0], 22, (72, 208, 124), (W // 2, 152), "center", True)
         for i, (label, key) in enumerate([("Resume", "resume"), ("Save Game", "save"), ("Settings", "settings"),
                                           ("How to Play", "howto"), ("Quit Game", "quit")]):
             self.ui_btn((W // 2 - 170, 178 + i * 62, 340, 52), label, key,
-                        col=(110, 70, 160) if key == "settings" else (60, 150, 80) if key == "save" else (232, 80, 47))
-        last = self.S.get("last_saved_txt", "")
+                        col=(124, 88, 220) if key == "settings" else (46, 170, 110) if key == "save" else (255, 102, 66))
+        self.txt("Play time: " + hms(self.S["play_s"]), 22, (230, 236, 248), (W // 2, 490), "center", True)
         self.txt("Autosave is " + ("ON" if self.cfg["autosave"] else "OFF - quitting will NOT save!"), 20,
-                 (162, 145, 127) if self.cfg["autosave"] else (255, 140, 90), (W // 2, 512), "center")
+                 (143, 156, 188) if self.cfg["autosave"] else (255, 140, 90), (W // 2, 518), "center")
 
     def draw_settings(self):
         s, c = self.screen, self.cfg
         pn = pygame.Rect(60, 40, W - 120, H - 80)
-        pygame.draw.rect(s, (28, 24, 22), pn, border_radius=16)
-        pygame.draw.rect(s, (90, 74, 62), pn, 2, border_radius=16)
-        self.txt("SETTINGS", 46, (242, 182, 50), (90, 56), bold=True)
+        self.card(pn, (30, 38, 66), (15, 19, 36), 18, (84, 98, 138))
+        self.txt("SETTINGS", 46, (255, 198, 70), (90, 56), bold=True)
         for i, nm in enumerate(("AUDIO", "DISPLAY", "GRAPHICS", "GAME")):
-            self.ui_btn((90 + i * 160, 112, 150, 40), nm, f"tab_{i}", True, (232, 80, 47) if i == self.set_tab else (58, 49, 43), 24)
-        self.ui_btn((W - 230, 56, 130, 44), "BACK", "back", True, (90, 74, 100), 26)
+            self.ui_btn((90 + i * 160, 112, 150, 40), nm, f"tab_{i}", True, (255, 102, 66) if i == self.set_tab else (36, 43, 64), 24)
+        self.ui_btn((W - 230, 56, 130, 44), "BACK", "back", True, (78, 90, 130), 26)
         x, t = 100, self.set_tab
         if t == 0:
             self.ui_slider(x, 220, 520, "master", "Master volume")
@@ -1181,32 +1402,34 @@ class Game:
         elif t == 1:
             self.ui_toggle(x, 190, "Fullscreen  (F11)", "fullscreen", 560)
             sc = SCALES[min(c["scale"], len(SCALES) - 1)]
-            self.txt("Window size", 26, (235, 225, 210), (x, 258))
+            self.txt("Window size", 26, (230, 236, 248), (x, 258))
             self.ui_btn((x + 330, 250, 230, 40), f"{sc[0]} x {sc[1]}", "scale", not c["fullscreen"], (60, 110, 170), 24)
             self.txt("The game scales cleanly to any size and keeps its shape in fullscreen." if not c["fullscreen"]
                      else "Fullscreen uses your desktop resolution. Window size is used when you leave fullscreen.", 20, (150, 140, 160), (x, 312))
             self.txt(f"Output: {self.window.get_width()} x {self.window.get_height()}   (game canvas {W} x {H})", 22, (200, 190, 210), (x, 350))
         elif t == 2:
-            self.txt("Quality preset", 26, (235, 225, 210), (x, 178))
+            self.txt("Quality preset", 26, (230, 236, 248), (x, 178))
             for i, (nm, k) in enumerate((("Low", "preset_low"), ("Medium", "preset_medium"), ("High", "preset_high"))):
-                self.ui_btn((x + 250 + i * 110, 170, 100, 40), nm, k, True, (110, 70, 160), 22)
+                self.ui_btn((x + 250 + i * 110, 170, 100, 40), nm, k, True, (124, 88, 220), 22)
             for i, (lbl, k) in enumerate((("Smooth scaling", "smooth"), ("Night lighting", "night"), ("Screen shake", "shake"),
                                           ("Floating numbers", "floaters"), ("Show FPS", "show_fps"))):
                 self.ui_toggle(x, 228 + i * 52, lbl, k, 560)
-            self.txt("Frame rate limit", 26, (235, 225, 210), (x, 228 + 5 * 52 + 8))
+            self.txt("Frame rate limit", 26, (230, 236, 248), (x, 228 + 5 * 52 + 8))
             self.ui_btn((x + 450, 228 + 5 * 52, 110, 40), f"{c['fps_cap']} FPS", "fps_cap", True, (60, 110, 170), 22)
         else:
-            self.ui_btn((x, 175, 220, 46), "Save Game", "save", True, (60, 150, 80), 26)
-            self.ui_btn((x + 240, 175, 220, 46), "How to Play", "howto", True, (110, 70, 160), 26)
+            self.ui_btn((x, 175, 220, 46), "Save Game", "save", True, (46, 170, 110), 26)
+            self.ui_btn((x + 240, 175, 220, 46), "How to Play", "howto", True, (124, 88, 220), 26)
             self.ui_btn((x + 480, 175, 200, 46), "Confirm reset?" if self.confirm_reset else "Reset progress", "reset", True,
                         (190, 50, 50) if self.confirm_reset else (110, 60, 60), 22)
             if self.toast[1] > 0:
-                self.txt(self.toast[0], 22, (88, 194, 107), (x, 230), bold=True)
+                self.txt(self.toast[0], 22, (72, 208, 124), (x, 230), bold=True)
             self.ui_toggle(x, 252, "Autosave", "autosave", 360)
             self.txt("Off = only 'Save Game' writes your progress.", 18, (150, 140, 160), (x + 380, 266))
             S = self.S
             tot, last = S["off_total"], S.get("off_last") or {}
-            self.txt("OFFLINE PLAY", 24, (242, 182, 50), (x, 312), bold=True)
+            fin = f"   |   Finished the game in {hms(S['finish_s'])}" if S["finish_s"] else ""
+            self.txt(f"Play time: {hms(S['play_s'])}{fin}", 22, (230, 236, 248), (x, 300), bold=True)
+            self.txt("OFFLINE PLAY", 24, (255, 198, 70), (x, 330), bold=True)
             lines = [f"Closed-game progress runs at {int(OFFLINE_RATE * 100)}% of your passive rate, up to {OFFLINE_CAP // 3600} hours per 24h.",
                      f"Allowance left right now: {dur_str(self.offline_left())} of {dur_str(OFFLINE_CAP)}."]
             if last:
@@ -1216,52 +1439,50 @@ class Game:
             lines += [f"Lifetime offline: {dur_str(tot['secs'])} credited  ->  +{fmt(tot['sp'])} SP, +${fmt(tot['cash'])}",
                       "Capped per day and per return, so leaving the game closed can't be abused."]
             for i, ln in enumerate(lines):
-                self.txt(ln, 21, (225, 215, 205), (x, 346 + i * 28))
+                self.txt(ln, 21, (225, 215, 205), (x, 362 + i * 27))
 
     def draw_tutorial(self):
         s = self.screen
         pn = pygame.Rect(70, 50, W - 140, H - 100)
-        pygame.draw.rect(s, (28, 24, 22), pn, border_radius=16)
-        pygame.draw.rect(s, (90, 74, 62), pn, 2, border_radius=16)
+        self.card(pn, (30, 38, 66), (15, 19, 36), 18, (84, 98, 138))
         title, lines = TUTORIAL[self.tut_page]
-        self.txt(f"HOW TO PLAY  {self.tut_page + 1}/{len(TUTORIAL)}", 22, (162, 145, 127), (100, 70))
-        self.txt(title, 52, (242, 182, 50), (100, 98), bold=True)
+        self.txt(f"HOW TO PLAY  {self.tut_page + 1}/{len(TUTORIAL)}", 22, (143, 156, 188), (100, 70))
+        self.txt(title, 52, (255, 198, 70), (100, 98), bold=True)
         y = 170
         for ln in lines:
             for part in self.wrap(ln, 28, W - 240):
-                self.txt(part, 28, (235, 225, 210), (100, y))
+                self.txt(part, 28, (230, 236, 248), (100, y))
                 y += 34
             y += 14
         if title == "Fighting":
             for i, (k, lbl) in enumerate((("<-  ->", "dodge"), ("DOWN", "block"), ("Z   X", "punch"))):
                 r = pygame.Rect(130 + i * 230, 352, 180, 56)
-                pygame.draw.rect(s, (58, 49, 43), r, border_radius=10)
-                pygame.draw.rect(s, (242, 182, 50), r, 2, border_radius=10)
+                pygame.draw.rect(s, (36, 43, 64), r, border_radius=10)
+                pygame.draw.rect(s, (255, 198, 70), r, 2, border_radius=10)
                 self.txt(k, 28, (255, 255, 255), r.center, "center", True)
-                self.txt(lbl, 22, (162, 145, 127), (r.centerx, r.bottom + 6), "midtop")
+                self.txt(lbl, 22, (143, 156, 188), (r.centerx, r.bottom + 6), "midtop")
         for i in range(len(TUTORIAL)):
-            pygame.draw.circle(s, (242, 182, 50) if i == self.tut_page else (70, 62, 56), (W // 2 - (len(TUTORIAL) - 1) * 10 + i * 20, 532), 5)
+            pygame.draw.circle(s, (255, 198, 70) if i == self.tut_page else (52, 60, 86), (W // 2 - (len(TUTORIAL) - 1) * 10 + i * 20, 532), 5)
         last = self.tut_page + 1 == len(TUTORIAL)
-        self.ui_btn((100, 470, 130, 44), "BACK", "tut_prev", self.tut_page > 0, (90, 74, 100), 24)
-        self.ui_btn((W - 100 - 200, 470, 200, 44), "LET'S GO!" if last else "NEXT", "tut_next", True, (232, 80, 47), 26)
+        self.ui_btn((100, 470, 130, 44), "BACK", "tut_prev", self.tut_page > 0, (78, 90, 130), 24)
+        self.ui_btn((W - 100 - 200, 470, 200, 44), "LET'S GO!" if last else "NEXT", "tut_next", True, (255, 102, 66), 26)
         if not last:
-            self.ui_btn((W - 100 - 200 - 130, 470, 120, 44), "SKIP", "tut_done", True, (58, 49, 43), 22)
+            self.ui_btn((W - 100 - 200 - 130, 470, 120, 44), "SKIP", "tut_done", True, (36, 43, 64), 22)
 
     def draw_welcome(self):
         s, r = self.screen, self.S.get("off_last") or {}
         pn = pygame.Rect(W // 2 - 300, 110, 600, 380)
-        pygame.draw.rect(s, (28, 24, 22), pn, border_radius=16)
-        pygame.draw.rect(s, (90, 74, 62), pn, 2, border_radius=16)
-        self.txt("WELCOME BACK", 52, (242, 182, 50), (W // 2, 150), "center", True)
-        self.txt(f"You were away for {dur_str(r.get('away', 0))}", 28, (235, 225, 210), (W // 2, 214), "center")
+        self.card(pn, (30, 38, 66), (15, 19, 36), 18, (84, 98, 138))
+        self.txt("WELCOME BACK", 52, (255, 198, 70), (W // 2, 150), "center", True)
+        self.txt(f"You were away for {dur_str(r.get('away', 0))}", 28, (230, 236, 248), (W // 2, 214), "center")
         if r.get("credited", 0) > 0:
             self.txt(f"Offline training credited: {dur_str(r['credited'])}", 26, (200, 190, 210), (W // 2, 262), "center")
-            self.txt(f"+{fmt(r['sp'])} Strength Power", 36, (242, 182, 50), (W // 2, 308), "center", True)
-            self.txt(f"+${fmt(r['cash'])} cash", 36, (88, 194, 107), (W // 2, 350), "center", True)
+            self.txt(f"+{fmt(r['sp'])} Strength Power", 36, (255, 198, 70), (W // 2, 308), "center", True)
+            self.txt(f"+${fmt(r['cash'])} cash", 36, (72, 208, 124), (W // 2, 350), "center", True)
         else:
             self.txt("Today's offline allowance is used up, so nothing was credited.", 24, (255, 170, 120), (W // 2, 290), "center")
         self.txt(f"Allowance left today: {dur_str(r.get('left', 0))}  (2% rate, 4h cap per 24h)", 20, (150, 140, 160), (W // 2, 400), "center")
-        self.ui_btn((W // 2 - 110, 430, 220, 46), "CONTINUE", "welcome_ok", True, (232, 80, 47), 28)
+        self.ui_btn((W // 2 - 110, 430, 220, 46), "CONTINUE", "welcome_ok", True, (255, 102, 66), 28)
 
     # --- numbers
     def has(self, key):
@@ -1497,10 +1718,15 @@ class Game:
             self.fonts[key] = f
         return self.fonts[key]
 
-    def txt(self, s, size, color, pos, anchor="topleft", bold=False):
-        img = self.font(size, bold).render(s, True, color)
+    def txt(self, s, size, color, pos, anchor="topleft", bold=False, sh=False):
+        f = self.font(size, bold)
+        img = f.render(s, True, color)
         r = img.get_rect()
         setattr(r, anchor, pos)
+        if sh:                                            # soft drop shadow for legibility
+            d = f.render(s, True, (4, 6, 16))
+            d.set_alpha(150)
+            self.screen.blit(d, (r.x + 1, r.y + 2))
         self.screen.blit(img, r)
         return r
 
@@ -1537,16 +1763,19 @@ class Game:
         if crit:
             v *= 2
         S["sp"] += v
+        S["stats"]["clicks"] += 1
         self.drain(0.10 * (0.75 if self.has("coffee") else 1.0), 0.02, 0.06)    # punching costs Energy and Food
         self.bag_v += random.choice((-1, 1)) * 230
         self.snd(random.choice(("thud_soft", "thud_soft2")), 0.8)
         x, y = pos if pos else (280, 330)
+        self.rings.append([x, y, 0.0])
         for _ in range(3 + min(self.combo // 5, 6)):
             self.sparks.append([x, y, random.uniform(-150, 150), random.uniform(-260, -60), 0.5])
-        self.pop(("DOUBLE! " if crit else "") + f"+{fmt(v)}", x + random.randint(-20, 20), y - 20,
-                 (255, 140, 60) if (crit or self.combo >= 10) else (255, 210, 60))
+        if self.combo < 6 or self.combo % 2 == 0 or crit:            # keep the numbers readable at high combos
+            self.pop(("DOUBLE! " if crit else "") + f"+{fmt(v)}", x + random.randint(-30, 30), y - 20 - random.randint(0, 24),
+                     (255, 140, 60) if (crit or self.combo >= 10) else (255, 210, 60))
         if S["rest"] < 10 and random.random() < 0.1:
-            self.pop("Exhausted!", 290, 200, (232, 80, 47))
+            self.pop("Exhausted!", 290, 200, (255, 102, 66))
 
     def burst(self):
         for _ in range(22):
@@ -1575,12 +1804,12 @@ class Game:
         if random.random() < chance:
             S["deg"] = max(S["deg"], i + 1)
             self.banner = (f"PASSED! You earned your {EXAMS[i][0]}. Better jobs unlocked.", 6.0)
-            self.pop("PASSED!", 290, 250, (88, 194, 107))
+            self.pop("PASSED!", 290, 250, (72, 208, 124))
             self.snd("jingle")
         else:
             S["fail_day"] = S["day"]
             self.banner = (f"Failed the {EXAMS[i][0]} ({int(chance * 100)}% chance). Study more and retry tomorrow.", 6.0)
-            self.pop("FAILED", 290, 250, (232, 80, 47))
+            self.pop("FAILED", 290, 250, (255, 102, 66))
             self.snd("groan", 0.8)
 
     def eat(self):
@@ -1590,7 +1819,7 @@ class Game:
             return
         S["cash"] -= c
         S["food"] = min(100.0, S["food"] + n)
-        self.pop(f"-${fmt(c)} meal", 150, 470, (242, 182, 50))
+        self.pop(f"-${fmt(c)} meal", 150, 470, (255, 198, 70))
 
     def toggle(self, kind):
         need = {"sleep": "rest", "relax": "spirit"}.get(kind)
@@ -1600,7 +1829,7 @@ class Game:
             self.stop_act()
             return
         if kind == "work" and not self.job_open(self.S["job"]):
-            self.pop("Closed right now", 480, 470, (232, 80, 47))
+            self.pop("Closed right now", 480, 470, (255, 102, 66))
             return
         if self.act:
             self.stop_act()
@@ -1678,6 +1907,7 @@ class Game:
     def pass_out(self):
         S = self.S
         S["clock"] = 8.0
+        S["stats"]["passouts"] += 1
         S["fatigue"] = True
         S["rest"] = 25 + 5 * S["home"] + (20 if self.has("clock") else 0) + 8 * self.sk("slp_resil")
         S["food"] = max(0.0, S["food"] - 15)
@@ -1697,14 +1927,14 @@ class Game:
             pay = base * mult * random.uniform(0.9, 1.1) * (1 + 0.10 * self.sk("biz_gig"))
             S["cash"] += pay
             self.banner = (f"{name}: client loved it! +${fmt(pay)}", 5.0)
-            self.pop(f"+${fmt(pay)}!", 290, 250, (88, 194, 107))
+            self.pop(f"+${fmt(pay)}!", 290, 250, (72, 208, 124))
             self.snd("coin")
         else:
             self.drain(0, (5, 12, 20)[i])
             why = random.choice(["The client ghosted you.", "The project got scrapped.",
                                  "A competitor undercut you.", "Scope creep ate everything."])
             self.banner = (f"{name} failed. {why} -${fmt(fee)}", 5.0)
-            self.pop(f"-${fmt(fee)}", 290, 250, (232, 80, 47))
+            self.pop(f"-${fmt(fee)}", 290, 250, (255, 102, 66))
 
     def buy(self, i):
         S = self.S
@@ -1843,6 +2073,8 @@ class Game:
     def update(self, dt):
         S = self.S
         self.t += dt
+        if self.mode in ("train", "fight", "skills"):
+            S["play_s"] += self.real_dt if self.real_dt else dt
         act = self.act
         ghr = 0.0
         if self.mode == "train":
@@ -1939,12 +2171,44 @@ class Game:
         if self.mode == "fight":
             held = pygame.key.get_pressed()
             blk = held[pygame.K_DOWN] or held[pygame.K_s]
-            res = self.fight.update(dt, blk)
-            for ev in self.fight.events:
+            fo = self.fight
+            if self.hitstop > 0:                                  # a tiny freeze on big hits
+                self.hitstop -= dt
+                res = None
+            else:
+                ts = 0.4 if (fo.mode == "end" and fo.result == "win" and fo.t > 2.05) else 1.0    # slow-mo for the first beat of the KO
+                res = fo.update(dt * ts, blk)
+            for ev in fo.events:
                 self.fight_sfx(ev)
-            self.fight.events.clear()
+            fo.events.clear()
             if res:
                 self.end_fight(res)
+        self.crowd_e = max(0.0, self.crowd_e - dt * 0.7)
+        self.shake_t = max(0.0, self.shake_t - dt)
+        for e_ in self.fx:
+            e_["age"] += dt
+        self.fx = [e_ for e_ in self.fx if e_["age"] < e_["life"]]
+        k = min(1.0, dt * 9)                                   # animated numbers, tabs, transitions
+        self.disp_sp += (S["sp"] - self.disp_sp) * k
+        self.disp_cash += (S["cash"] - self.disp_cash) * k
+        if abs(S["sp"] - self.disp_sp) < 0.5:
+            self.disp_sp = S["sp"]
+        if abs(S["cash"] - self.disp_cash) < 0.5:
+            self.disp_cash = S["cash"]
+        self.tab_ind += (self.tab_rects[self.tab].x - self.tab_ind) * min(1.0, dt * 14)
+        if self.mode != self._last_mode:
+            self._last_mode, self.fade = self.mode, 1.0
+        self.fade = max(0.0, self.fade - dt * 3.4)
+        if self.banner[1] > 0 and self.banner[0] != self._b_text:
+            self._b_text, self._b_t0 = self.banner[0], self.t
+        for r_ in self.rings:
+            r_[2] += dt
+        self.rings = [r_ for r_ in self.rings if r_[2] < 0.45]
+        for m in self.motes:
+            m[0] = (m[0] + m[2] * dt) % 580
+            m[1] += m[3] * dt
+            if m[1] < 122:
+                m[0], m[1] = random.uniform(20, 560), 480
         self.toast = (self.toast[0], max(0, self.toast[1] - dt))
         self.hint_check()
         self.audio_tick(dt)
@@ -1956,6 +2220,7 @@ class Game:
     def end_fight(self, res):
         S = self.S
         won = res == "win"
+        S["stats"]["won" if won else "lost"] += 1
         self.drain(25, -20 if won else 20, 20)      # a fight is tiring and hungry work
         if won:
             prize = self.prize(self.fight.idx)
@@ -1965,6 +2230,8 @@ class Game:
                 self.banner = (f"VICTORY! Prize ${fmt(prize)}.  SP gains now x{self.sp_mult():.2f}", 4.5)
                 self.snd("jingle")
                 if S["wins"] >= len(OPP):
+                    if not S["finish_s"]:
+                        S["finish_s"] = S["play_s"]               # the clock stops for the record when you win
                     self.mode = "ending"
                     self.save()
                     return
@@ -1977,21 +2244,94 @@ class Game:
         self.save()
 
     # ----------------------------------------------------------- drawing: train
+    # ----------------------------------------------------------- modern drawing helpers
+    def card(self, rect, top, bot, radius=10, border=None, shadow=True, hover=False, lift=0):
+        s, r = self.screen, pygame.Rect(rect)
+        if hover:
+            top, bot = mix(top, (255, 255, 255), 0.12), mix(bot, (255, 255, 255), 0.08)
+        r.y -= lift
+        if shadow:
+            s.blit(soft_shadow(r.w, r.h, radius), (r.x - 8, r.y - 8 + 4))
+        s.blit(vgrad(r.w, r.h, top, bot, radius), r.topleft)
+        pygame.draw.line(s, mix(top, (255, 255, 255), 0.28), (r.x + radius, r.y + 1), (r.right - radius, r.y + 1))
+        if border:
+            pygame.draw.rect(s, border, r, 1, border_radius=radius)
+        return r
+
+    def ftext(self, text, size, color, pos, anchor="center", alpha=255, outline=True):
+        """Bold text with a dark outline, optional fade. Used for floating numbers and big callouts."""
+        f = self.font(size, True)
+        img = f.render(text, True, color)
+        if outline:
+            dark = f.render(text, True, (10, 12, 22))
+            out = pygame.Surface((img.get_width() + 4, img.get_height() + 4), pygame.SRCALPHA)
+            for dx, dy in ((0, 2), (4, 2), (2, 0), (2, 4), (0, 0), (4, 4), (0, 4), (4, 0)):
+                out.blit(dark, (dx, dy))
+            out.blit(img, (2, 2))
+            img = out
+        if alpha < 255:
+            img.set_alpha(alpha)
+        r = img.get_rect()
+        setattr(r, anchor, pos)
+        self.screen.blit(img, r)
+
+    def icon(self, kind, cx, cy, col, cut):
+        s = self.screen
+        if kind == "sleep":
+            aa_circle(s, cx, cy, 9, col)
+            aa_circle(s, cx + 5, cy - 4, 8, cut)
+        elif kind == "eat":
+            aa_circle(s, cx - 4, cy + 2, 7, col)
+            aa_circle(s, cx + 4, cy + 2, 7, col)
+            pygame.draw.line(s, col, (cx, cy - 4), (cx + 2, cy - 10), 2)
+            aa_poly(s, [(cx + 2, cy - 8), (cx + 9, cy - 11), (cx + 6, cy - 5)], col)
+        elif kind == "relax":
+            aa_circle(s, cx - 4, cy - 3, 6, col)
+            aa_circle(s, cx + 4, cy - 3, 6, col)
+            aa_poly(s, [(cx - 9, cy - 1), (cx + 9, cy - 1), (cx, cy + 10)], col)
+        elif kind == "study":
+            aa_poly(s, [(cx - 11, cy - 7), (cx, cy - 4), (cx, cy + 8), (cx - 11, cy + 5)], col)
+            aa_poly(s, [(cx + 11, cy - 7), (cx, cy - 4), (cx, cy + 8), (cx + 11, cy + 5)], mix(col, cut, 0.25))
+        elif kind == "work":
+            pygame.draw.rect(s, col, (cx - 11, cy - 4, 22, 14), border_radius=3)
+            pygame.draw.rect(s, col, (cx - 5, cy - 10, 10, 8), 2, border_radius=2)
+            pygame.draw.line(s, cut, (cx - 11, cy + 2), (cx + 11, cy + 2), 1)
+
+    def draw_clock_icon(self, x, y, h):
+        s = self.screen
+        if 6 <= h < 18:                                   # sun
+            aa_circle(s, x, y, 7, (255, 206, 84))
+            for k in range(8):
+                a = k * math.pi / 4 + self.t * 0.4
+                pygame.draw.line(s, (255, 206, 84), (x + math.cos(a) * 10, y + math.sin(a) * 10), (x + math.cos(a) * 13, y + math.sin(a) * 13), 2)
+        else:                                             # moon
+            aa_circle(s, x, y, 8, (214, 224, 255))
+            aa_circle(s, x + 4, y - 3, 7, (14, 18, 36))
+
     def bag_rect(self):
         return pygame.Rect(205, 150, 150, 280)
 
     def draw_bag(self):
-        tier = self.S["bag"]
+        s, S = self.screen, self.S
+        tier = S["bag"]
         if tier == 6:
             surf = bag_surface(6, self.t)
         else:
             if tier not in self.bag_cache:
                 self.bag_cache[tier] = bag_surface(tier)
             surf = self.bag_cache[tier]
+        sq = clamp(abs(self.bag_v) / 2600.0, 0.0, 0.09)               # squash & stretch when you hit it
+        h = int(300 * (1 - sq * 0.6))
+        if sq > 0.004:
+            surf = pygame.transform.smoothscale(surf, (int(140 * (1 + sq)), h))
+        cx = 280 + int(self.bag_ang * 1.4)
+        s.blit(soft_shadow(120, 12, 8, 12, 130), (cx - 72, 446))      # ground shadow follows the swing
+        if self.combo >= 8 and self.t - self.last_click < 1.2:
+            s.blit(glow_dot(130, (255, 140, 60), 0.55 * min(1.0, (self.combo - 8) / 16)), (cx - 130, 330 - 130))
         pivot = pygame.math.Vector2(280, 125)
         rot = pygame.transform.rotate(surf, self.bag_ang)
-        off = pygame.math.Vector2(0, 150).rotate(-self.bag_ang)
-        self.screen.blit(rot, rot.get_rect(center=pivot + off))
+        off = pygame.math.Vector2(0, h / 2).rotate(-self.bag_ang)
+        s.blit(rot, rot.get_rect(center=pivot + off))
 
     def scene(self, loc):
         s, t, S = self.screen, self.t, self.S
@@ -2221,14 +2561,19 @@ class Game:
     def draw_meter(self, x, y, k):
         S, s = self.S, self.screen
         v, t = S[k], S["tier"][k]
-        tag = "  AUTO" if t >= 3 else "  (assist)" if t == 2 else ""
-        self.txt(NAMES[k].upper() + tag, 20, (235, 225, 210), (x, y))
-        bar = pygame.Rect(x, y + 18, 170, 18)
-        pygame.draw.rect(s, (160, 30, 30), bar, border_radius=5)                    # red = what you've used up
-        if v > 0:
-            pygame.draw.rect(s, (60, 196, 92), (x, y + 18, max(4, 170 * v / 100), 18), border_radius=5)   # green = what's left
-        pygame.draw.rect(s, (240, 232, 220), bar, 2, border_radius=5)
-        self.txt(f"{int(v)}", 17, (255, 255, 255), bar.center, "center", True)
+        tag = "  AUTO" if t >= 3 else "  assist" if t == 2 else ""
+        self.txt(NAMES[k].upper() + tag, 18, (200, 210, 232), (x, y), sh=True)
+        bar = pygame.Rect(x, y + 17, 170, 18)
+        s.blit(vgrad(170, 18, (190, 48, 56), (128, 28, 40), 8), bar.topleft)           # red = used up
+        fw = int(166 * v / 100)
+        if fw > 2:
+            s.blit(vgrad(fw + 4, 18, (110, 232, 150), (42, 168, 92), 8), bar.topleft)  # green = what's left
+            gl = pygame.Surface((max(2, fw - 4), 6), pygame.SRCALPHA)
+            pygame.draw.rect(gl, (255, 255, 255, 70), (0, 0, gl.get_width(), 6), border_radius=3)
+            s.blit(gl, (x + 4, y + 20))
+        edge = (255, 120, 120) if (v < 25 and int(self.t * 4) % 2 == 0) else (214, 224, 244)
+        pygame.draw.rect(s, edge, bar, 2, border_radius=8)
+        self.txt(f"{int(v)}", 16, (255, 255, 255), bar.center, "center", True, sh=True)
 
     def items(self):
         S, out = self.S, []
@@ -2319,6 +2664,7 @@ class Game:
 
     def draw_train(self):
         s, S = self.screen, self.S
+        mpos = self.mouse()
         self.scene(S["loc"])
         h = S["clock"]
         a = 110 if (h >= 21 or h < 5) else int((h - 19) / 2 * 110) if h >= 19 else int((7 - h) / 2 * 110) if h < 7 else 0
@@ -2326,25 +2672,46 @@ class Game:
             ov = pygame.Surface((580, 512), pygame.SRCALPHA)
             ov.fill((8, 8, 50, a))
             s.blit(ov, (0, 0))
-        top = pygame.Surface((580, 112), pygame.SRCALPHA)
-        top.fill((0, 0, 0, 150))
-        s.blit(top, (0, 0))
+        if self.cfg["floaters"]:                                   # drifting dust motes
+            for m in self.motes:
+                gfxdraw.filled_circle(s, int(m[0]), int(m[1]), int(m[4]), (255, 255, 255, 34 + int(24 * math.sin(self.t + m[5]))))
+        glass = vgrad(580, 112, (6, 8, 20), (14, 18, 34))
+        glass.set_alpha(205)
+        s.blit(glass, (0, 0))
+        pygame.draw.line(s, (60, 72, 106), (0, 112), (580, 112))
         self.draw_bag()
+        for r_ in self.rings:                                      # impact rings
+            k = r_[2] / 0.45
+            gfxdraw.aacircle(s, int(r_[0]), int(r_[1]), int(10 + 70 * ease_out(k)), (255, 236, 170, int(200 * (1 - k))))
+            gfxdraw.aacircle(s, int(r_[0]), int(r_[1]), int(8 + 70 * ease_out(k)), (255, 190, 90, int(150 * (1 - k))))
         if self.cfg["floaters"]:
             for q in self.sparks:
-                pygame.draw.circle(s, (255, 220, 90), (int(q[0]), int(q[1])), max(1, int(q[4] * 7)))
+                s.blit(glow_dot(9, (255, 210, 90), 0.95), (int(q[0]) - 9, int(q[1]) - 9))
+        pulse = max(0.0, 1 - (self.t - self.last_click) / 0.14)
         if self.combo >= 3 and self.t - self.last_click < 0.9:
-            self.txt(f"COMBO x{self.combo}", min(46, 24 + self.combo), (255, 160, 60), (572, 170), "midright", True)
-            self.txt(f"+{int(min(self.combo, 30) * 3)}% power", 20, (255, 225, 170), (572, 200), "midright")
+            fade = int(255 * min(1.0, (0.9 - (self.t - self.last_click)) / 0.3))
+            self.ftext(f"COMBO x{self.combo}", int(min(46, 24 + self.combo) * (1 + 0.18 * pulse)), (255, 170, 70), (566, 168), "midright", fade)
+            self.ftext(f"+{int(min(self.combo, 30) * 3)}% power", 20, (255, 228, 180), (566, 196), "midright", fade, False)
+        # fighters ladder
+        pygame.draw.line(s, (70, 82, 118), (24, 18), (24 + 7 * 28, 18), 2)
         for i in range(len(OPP)):
-            col = (88, 194, 107) if i < S["wins"] else (255, 210, 60) if i == S["wins"] else (70, 70, 70)
-            pygame.draw.circle(s, col, (24 + i * 28, 18), 10)
+            x = 24 + i * 28
+            if i < S["wins"]:
+                aa_circle(s, x, 18, 9, (72, 208, 124))
+                pygame.draw.lines(s, (10, 40, 24), False, [(x - 4, 18), (x - 1, 21), (x + 4, 14)], 2)
+            elif i == S["wins"]:
+                aa_circle(s, x, 18, 10 + int(1.5 * math.sin(self.t * 5)), (255, 198, 70))
+                aa_circle(s, x, 18, 5, (14, 18, 34))
+            else:
+                aa_circle(s, x, 18, 8, (40, 48, 74))
         deg = DEG[S["deg"] - 1] if S["deg"] else "no degree"
-        self.txt(f"{RANKS[min(S['wins'], len(RANKS) - 1)]}  |  Knowledge Lv {self.kn_level()}  |  {deg}", 22,
-                 (255, 255, 255), (20, 32), bold=True)
+        self.txt(f"{RANKS[min(S['wins'], len(RANKS) - 1)]}  |  Knowledge Lv {self.kn_level()}  |  {deg}", 20,
+                 (236, 241, 252), (20, 33), bold=True, sh=True)
         if S["buff"][1] > 0:
-            self.txt(f"{S['bname']}: x{S['buff'][0]} for {S['buff'][1]:.1f}h", 18, (130, 230, 255), (20, 48))
-        self.txt(f"Day {S['day']}   {hour_str(h)}", 28, (255, 255, 255), (566, 8), "topright", True)
+            self.txt(f"{S['bname']}: x{S['buff'][0]} for {S['buff'][1]:.1f}h", 17, (130, 230, 255), (20, 49), sh=True)
+        tt = f"Day {S['day']}   {hour_str(h)}"
+        self.txt(tt, 28, (255, 255, 255), (566, 8), "topright", True, sh=True)
+        self.draw_clock_icon(566 - self.font(28, True).size(tt)[0] - 18, 21, h)
         if self.act == "sleep":
             st, sc = "Sleeping...", (170, 190, 255)
         elif self.act == "study":
@@ -2354,39 +2721,70 @@ class Game:
         elif S["fatigue"]:
             st, sc = "FATIGUED", (255, 150, 60)
         elif S["tier"]["rest"] < 3 and (0 <= h < 2):
-            st, sc = "Pass-out at 2:00 AM!", (255, 90, 70)
+            st, sc = "Pass-out at 2:00 AM!", (255, 96, 76)
         elif S["tier"]["rest"] < 3 and h >= 22:
-            st, sc = "Getting late - bedtime", (255, 210, 90)
+            st, sc = "Getting late - bedtime", (255, 214, 96)
         else:
             j = S["job"]
             st = f"{JOBS[j][0]}: {'OPEN' if self.job_open(j) else 'closed'}"
-            sc = (150, 220, 150) if self.job_open(j) else (170, 150, 140)
-        self.txt(st, 22, sc, (566, 38), "topright", True)
+            sc = (130, 226, 160) if self.job_open(j) else (150, 160, 184)
+        self.txt(st, 21, sc, (566, 38), "topright", True, sh=True)
         for i, k in enumerate(("rest", "food", "spirit")):
-            self.draw_meter(20 + i * 185, 64, k)
+            self.draw_meter(20 + i * 185, 60, k)
+        # 24h timeline: 6AM -> 6AM, red tick = 2AM pass-out, green tick = wake-up hour
+        for i in range(24):
+            hh = (6 + i) % 24
+            col = (255, 204, 110) if 8 <= hh < 17 else (246, 150, 96) if (6 <= hh < 8 or 17 <= hh < 20) else (52, 62, 130)
+            pygame.draw.rect(s, col, (20 + i * 22.5, 103, 23, 4))
+        pygame.draw.line(s, (255, 90, 90), (20 + ((2 - 6) % 24) / 24 * 540, 100), (20 + ((2 - 6) % 24) / 24 * 540, 109), 2)
+        pygame.draw.line(s, (90, 255, 150), (20 + ((self.wake_hour() - 6) % 24) / 24 * 540, 100), (20 + ((self.wake_hour() - 6) % 24) / 24 * 540, 109), 2)
+        aa_circle(s, 20 + ((h - 6) % 24) / 24 * 540, 105, 5, (255, 255, 255))
         if self.cfg["floaters"]:
             for p in self.pops:
-                self.txt(p[0], 32, p[4], (int(p[1]), int(p[2])), "center", True)
+                age = 0.9 - p[3]
+                self.ftext(p[0], int(30 * (1 + 0.5 * max(0.0, 1 - age / 0.12))), p[4], (int(p[1]), int(p[2])), "center",
+                           int(255 * min(1.0, p[3] / 0.3)))
         e = self.eff()
-        plate = pygame.Surface((330, 46), pygame.SRCALPHA)
-        plate.fill((0, 0, 0, 120))
-        s.blit(plate, (115, 436))
-        self.txt(f"Hit the {BAGS[S['bag']][0]} (SPACE)  +{fmt(self.click_val() * e)}", 24, (255, 255, 255), (280, 440), "midtop")
-        self.txt(f"Training efficiency {int(e * 100)}%", 22,
-                 (255, 255, 255) if e > 0.7 else (255, 120, 90), (280, 462), "midtop")
+        hp = pygame.Surface((330, 46), pygame.SRCALPHA)
+        pygame.draw.rect(hp, (6, 8, 20, 150), (0, 0, 330, 46), border_radius=12)
+        s.blit(hp, (115, 436))
+        self.txt(f"Hit the {BAGS[S['bag']][0]} (SPACE)  +{fmt(self.click_val() * e)}", 23, (255, 255, 255), (280, 440), "midtop", sh=True)
+        self.txt(f"Training efficiency {int(e * 100)}%", 21, (255, 255, 255) if e > 0.7 else (255, 128, 98), (280, 462), "midtop", True, sh=True)
         if self.banner[1] > 0:
-            lines = self.wrap(self.banner[0], 22, 560, True)[:2]
-            bp = pygame.Surface((580, 14 + 20 * len(lines)), pygame.SRCALPHA)
-            bp.fill((0, 0, 0, 170))
-            s.blit(bp, (0, 482))
+            age = self.t - self._b_t0
+            al = min(1.0, age / 0.15) * min(1.0, self.banner[1] / 0.35)
+            lines = self.wrap(self.banner[0], 22, 540, True)[:2]
+            bh = 18 + 22 * len(lines)
+            yy = 478 + int(26 * (1 - ease_out(age / 0.28)))
+            bp = pygame.Surface((560, bh), pygame.SRCALPHA)
+            pygame.draw.rect(bp, (8, 10, 24, int(215 * al)), (0, 0, 560, bh), border_radius=12)
+            pygame.draw.rect(bp, (255, 198, 70, int(160 * al)), (0, 0, 560, bh), 1, border_radius=12)
+            s.blit(bp, (10, yy))
             for li, line in enumerate(lines):
-                self.txt(line, 22, (255, 220, 90), (290, 498 + li * 20), "center", True)
+                im = self.font(22, True).render(line, True, (255, 224, 120))
+                im.set_alpha(int(255 * al))
+                s.blit(im, im.get_rect(center=(290, yy + 19 + li * 22)))
         if self.act:
             ov = pygame.Surface((580, 400), pygame.SRCALPHA)
-            ov.fill((10, 10, 40, 150) if self.act == "sleep" else (10, 50, 60, 130))
+            ov.fill((8, 12, 44, 165) if self.act == "sleep" else (8, 40, 56, 150))
             s.blit(ov, (0, 112))
-            self.txt({"sleep": "Zzz...", "relax": "Relaxing...", "study": "Studying...", "work": "Working..."}[self.act], 72, (200, 220, 255), (290, 290), "center", True)
-            self.txt(f"Earned ${fmt(self.shift['cash'])} in {self.shift['hours']:.1f}h" if self.act == "work" else "(click the bag or the button to stop)", 26 if self.act == "work" else 22, (200, 220, 255), (290, 340), "center")
+            title = {"sleep": "Sleeping", "relax": "Relaxing", "study": "Studying", "work": "Working"}[self.act]
+            if self.act == "sleep":
+                for k in range(3):                                    # drifting Z's
+                    ph = (self.t * 0.6 + k / 3) % 1.0
+                    self.ftext("Z", int(26 + 22 * ph), (190, 205, 255), (360 + k * 34 + 20 * ph, 300 - 90 * ph), "center", int(255 * (1 - ph)))
+            elif self.act == "relax":
+                rr = 34 + 14 * math.sin(self.t * 1.6)
+                gfxdraw.aacircle(s, 290, 232, int(rr), (170, 230, 255, 200))
+                gfxdraw.aacircle(s, 290, 232, int(rr * 1.6), (170, 230, 255, 90))
+            elif self.act == "work":
+                frac = clamp(self.shift["hours"] / 8.0, 0, 1)
+                pygame.draw.rect(s, (30, 44, 74), (160, 388, 260, 12), border_radius=6)
+                pygame.draw.rect(s, (255, 190, 80), (160, 388, max(6, int(260 * frac)), 12), border_radius=6)
+                self.txt("8-hour shift", 17, (190, 200, 224), (290, 408), "midtop")
+            self.ftext(title, 64, (214, 226, 255), (290, 292), "center")
+            self.txt(f"Earned ${fmt(self.shift['cash'])} in {self.shift['hours']:.1f}h" if self.act == "work" else "(click the bag or the button to stop)",
+                     26 if self.act == "work" else 22, (200, 220, 255), (290, 344), "center", sh=True)
         # bottom action buttons
         c, n, _ = self.meal()
         jo = self.job_open(S["job"])
@@ -2394,35 +2792,45 @@ class Game:
         defs = [
             ("sleep", "WAKE UP" if self.act == "sleep" else "SLEEP",
              "AUTO" if S["tier"]["rest"] >= 3 else ("3h nap" if plan[1] else f"until {hour_short(self.wake_hour())}"),
-             S["tier"]["rest"] < 3, (60, 90, 190)),
+             S["tier"]["rest"] < 3, (72, 110, 235)),
             ("eat", "EAT", "AUTO" if S["tier"]["food"] >= 3 else f"${c}  +{n} food",
-             S["tier"]["food"] < 3 and S["cash"] >= c and S["food"] < 97, (60, 150, 80)),
+             S["tier"]["food"] < 3 and S["cash"] >= c and S["food"] < 97, (46, 170, 110)),
             ("relax", "STOP" if self.act == "relax" else "RELAX", "AUTO" if S["tier"]["spirit"] >= 3 else "restore spirit",
-             S["tier"]["spirit"] < 3, (130, 80, 170)),
-            ("study", "STOP" if self.act == "study" else "STUDY", f"x{self.study_mult():.1f} credit", True, (50, 130, 170)),
+             S["tier"]["spirit"] < 3, (150, 96, 225)),
+            ("study", "STOP" if self.act == "study" else "STUDY", f"x{self.study_mult():.1f} credit", True, (36, 150, 200)),
             ("work", "CLOCK OUT" if self.act == "work" else "WORK",
-             f"${fmt(self.wage_hr())}/hr" if jo else f"opens {hour_short(JOBS[S['job']][4])}", jo or self.act == "work", (170, 120, 30)),
+             f"${fmt(self.wage_hr())}/hr" if jo else f"opens {hour_short(JOBS[S['job']][4])}", jo or self.act == "work", (226, 150, 40)),
         ]
         self.act_buttons = []
         for i, (act, label, sub, ok, col) in enumerate(defs):
             r = pygame.Rect(10 + i * 114, 520, 108, 66)
-            pygame.draw.rect(s, col if ok else (58, 49, 43), r, border_radius=8)
-            fg = (255, 255, 255) if ok else (125, 111, 98)
-            self.txt(label, 25, fg, (r.centerx, r.y + 8), "midtop", True)
-            self.txt(sub, 18, fg, (r.centerx, r.y + 40), "midtop")
+            hov = ok and r.collidepoint(mpos)
+            top, bot = (shade(col, 1.18), shade(col, 0.78)) if ok else ((44, 52, 78), (30, 36, 58))
+            self.card(r, top, bot, 12, mix(top, (255, 255, 255), 0.3) if ok else (58, 68, 98), hover=hov, lift=2 if hov else 0)
+            fg = (255, 255, 255) if ok else (110, 122, 154)
+            self.icon(act, r.centerx, r.y + (16 if not hov else 14), fg, mix(top, bot, 0.5))
+            self.txt(label, 21, fg, (r.centerx, r.y + 29 - (2 if hov else 0)), "midtop", True, sh=ok)
+            self.txt(sub, 16, fg if ok else (96, 108, 140), (r.centerx, r.y + 49 - (2 if hov else 0)), "midtop")
             self.act_buttons.append((r, act))
         # right panel
-        pygame.draw.rect(s, (24, 20, 18), (580, 0, 380, 600))
-        pygame.draw.line(s, (80, 66, 56), (580, 0), (580, 600), 2)
-        self.txt("STRENGTH POWER", 20, (162, 145, 127), (600, 10))
-        self.txt(fmt(S["sp"]), 46, (242, 182, 50), (600, 28), bold=True)
-        self.txt("CASH", 20, (162, 145, 127), (800, 10))
-        self.txt("$" + fmt(S["cash"]), 40, (88, 194, 107), (800, 32), bold=True)
-        self.txt(f"+{fmt(self.sp_rate() * e)} SP/s   +${fmt(self.cash_ps())}/s   bonus x{self.sp_mult():.2f}",
-                 20, (162, 145, 127), (600, 80))
+        s.blit(vgrad(380, 600, (22, 28, 50), (10, 13, 26)), (580, 0))
+        pygame.draw.line(s, (70, 82, 118), (580, 0), (580, 600), 2)
+        s.blit(glow_dot(40, (255, 102, 66), 0.12), (560, 280))
+        spr = self.card((596, 8, 172, 62), (34, 42, 70), (24, 30, 52), 12, (66, 78, 112))
+        self.txt("STRENGTH POWER", 15, (143, 156, 188), (spr.x + 12, spr.y + 7))
+        self.txt(fmt(self.disp_sp), 36, (255, 198, 70), (spr.x + 12, spr.y + 22), bold=True, sh=True)
+        cpr = self.card((776, 8, 164, 62), (34, 42, 70), (24, 30, 52), 12, (66, 78, 112))
+        self.txt("CASH", 15, (143, 156, 188), (cpr.x + 12, cpr.y + 7))
+        self.txt("$" + fmt(self.disp_cash), 34, (72, 208, 124), (cpr.x + 12, cpr.y + 23), bold=True, sh=True)
+        self.txt(f"+{fmt(self.sp_rate() * e)} SP/s    +${fmt(self.cash_ps())}/s    bonus x{self.sp_mult():.2f}",
+                 18, (143, 156, 188), (600, 79))
+        ind = pygame.Rect(int(self.tab_ind), 104, 57, 28)                 # sliding tab highlight
         for i, (r, name) in enumerate(zip(self.tab_rects, TABS)):
-            pygame.draw.rect(s, (232, 80, 47) if i == self.tab else (58, 49, 43), r, border_radius=6)
-            self.txt(name, 20, (255, 255, 255), r.center, "center", True)
+            pygame.draw.rect(s, (36, 43, 66), r, border_radius=14)
+        s.blit(vgrad(57, 28, (255, 128, 84), (224, 78, 48), 14), ind.topleft)
+        for i, (r, name) in enumerate(zip(self.tab_rects, TABS)):
+            on = i == self.tab
+            self.txt(name, 18, (255, 255, 255) if on else (130, 143, 176), r.center, "center", True, sh=on)
         self.buttons = []
         its = self.items()
         self.scroll[self.tab] = int(clamp(self.scroll[self.tab], 0, max(0, len(its) - 5)))
@@ -2431,41 +2839,52 @@ class Game:
             r = pygame.Rect(600, 142 + i * 52, 340, 48)
             ok = act != "none" and self.can(act)
             done = lock in ("OWNED", "ACTIVE", "DONE", "PASSED", "CURRENT")
-            pygame.draw.rect(s, (232, 80, 47) if ok else (36, 70, 46) if done else (58, 49, 43), r, border_radius=8)
-            fg = (255, 255, 255) if ok else (170, 220, 170) if done else (125, 111, 98)
-            self.txt(title, 22, fg, (r.x + 10, r.y + 5), bold=True)
-            self.txt(sub, 17, fg, (r.x + 10, r.y + 28))
+            hov = ok and r.collidepoint(mpos)
+            if ok:
+                top, bot, fg, bd = (255, 128, 84), (214, 72, 46), (255, 255, 255), (255, 176, 140)
+            elif done:
+                top, bot, fg, bd = (30, 106, 92), (20, 78, 70), (176, 238, 218), (48, 134, 116)
+            else:
+                top, bot, fg, bd = (40, 48, 74), (29, 35, 56), (110, 122, 154), (52, 62, 92)
+            self.card(r, top, bot, 10, bd, hover=hov, lift=1 if hov else 0)
+            self.txt(title, 21, fg, (r.x + 12, r.y + 5), bold=True, sh=ok)
+            self.txt(sub, 16, fg if (ok or done) else (96, 108, 140), (r.x + 12, r.y + 28))
             cst = self.cost(act) if act != "none" else None
             if lock:
-                self.txt(lock, 19, fg, (r.right - 10, r.y + 6), "topright", True)
+                self.txt(lock, 18, fg, (r.right - 12, r.y + 7), "topright", True)
             elif cst is not None:
-                self.txt("$" + fmt(cst), 22, fg, (r.right - 10, r.y + 5), "topright", True)
+                self.txt("$" + fmt(cst), 21, fg, (r.right - 12, r.y + 6), "topright", True, sh=ok)
             self.buttons.append((r, act))
         if len(its) > 5:
-            self.txt(f"scroll for more ({off + 1}-{min(off + 5, len(its))} of {len(its)})", 17, (110, 98, 88), (940, 398), "topright")
+            self.txt(f"scroll for more ({off + 1}-{min(off + 5, len(its))} of {len(its)})", 16, (96, 108, 140), (940, 400), "topright")
         o = OPP[self.opp_idx()]
         ratio = S["sp"] / o["p"]
         odds = ("You're the favorite" if ratio >= 2 else "Even fight" if ratio >= 1
                 else "Risky" if ratio >= 0.5 else "Not ready yet")
-        r = pygame.Rect(600, 414, 340, 88)
-        pulse = 180 + int(50 * math.sin(self.t * 4))
-        pygame.draw.rect(s, (pulse, 40, 30), r, border_radius=10)
-        self.txt("FIGHT!", 30, (255, 255, 255), (r.x + 14, r.y + 4), bold=True)
-        self.txt(f"Prize ${fmt(self.prize(self.opp_idx()))}", 24, (255, 235, 140), (r.right - 14, r.y + 8), "topright", True)
-        self.txt(o["n"], 26, (255, 235, 200), (r.x + 14, r.y + 32), bold=True)
-        self.txt(f"Power {fmt(o['p'])}  -  {odds}", 20, (255, 220, 200), (r.x + 14, r.y + 54))
-        self.txt(f"Fight condition {int(min(1.2, e) * 100)}%", 20, (255, 255, 255) if e > 0.7 else (255, 200, 120), (r.x + 14, r.y + 69))
+        r = pygame.Rect(600, 418, 340, 84)
+        pl = 0.5 + 0.5 * math.sin(self.t * 4)
+        hov = r.collidepoint(mpos)
+        self.card(r, (236, 64, 70), (150, 26, 44), 12, mix((255, 120, 110), (255, 220, 150), pl), hover=hov, lift=1 if hov else 0)
+        self.txt("FIGHT!", 28, (255, 255, 255), (r.x + 14, r.y + 5), bold=True, sh=True)
+        self.txt(f"Prize ${fmt(self.prize(self.opp_idx()))}", 21, (255, 226, 140), (r.right - 14, r.y + 9), "topright", True, sh=True)
+        self.txt(o["n"], 24, (255, 238, 220), (r.x + 14, r.y + 33), bold=True, sh=True)
+        for k in range(8):                                                    # danger rating
+            aa_circle(s, r.right - 20 - (7 - k) * 13, r.y + 41, 4, (255, 214, 120) if k <= self.opp_idx() else (120, 40, 56))
+        self.txt(f"Power {fmt(o['p'])}  -  {odds}", 18, (255, 220, 214), (r.x + 14, r.y + 56))
+        self.txt(f"Condition {int(min(1.2, e) * 100)}%", 18, (255, 255, 255) if e > 0.7 else (255, 214, 130), (r.right - 14, r.y + 56), "topright")
         self.buttons.append((r, "fight"))
-        kr = pygame.Rect(600, 508, 340, 36)
-        pygame.draw.rect(s, (110, 70, 160), kr, border_radius=8)
-        self.txt(f"SKILL TREE (K)   {sum(S['sk'].values())} levels learned", 22, (255, 255, 255), kr.center, "center", True)
+        kr = pygame.Rect(600, 510, 340, 34)
+        hov = kr.collidepoint(mpos)
+        self.card(kr, (150, 108, 240), (96, 66, 190), 10, (184, 150, 255), hover=hov, lift=1 if hov else 0)
+        self.txt(f"SKILL TREE (K)    {sum(S['sk'].values())} levels learned", 20, (255, 255, 255), kr.center, "center", True, sh=True)
         self.buttons.append((kr, "skills"))
         mr = pygame.Rect(294, 6, 100, 26)
-        pygame.draw.rect(s, (58, 49, 43), mr, border_radius=6)
-        self.txt("MENU (ESC)", 18, (255, 255, 255), mr.center, "center", True)
+        hov = mr.collidepoint(mpos)
+        self.card(mr, (52, 62, 94), (36, 44, 70), 13, (84, 98, 138), shadow=False, hover=hov)
+        self.txt("MENU (ESC)", 16, (230, 236, 248), mr.center, "center", True)
         self.buttons.append((mr, "menu"))
-        self.txt(o["d"], 19, (162, 145, 127), (600, 550))
-        self.txt("SPACE train  S sleep  E eat  R relax  Q study  W work  K skills", 16, (110, 98, 88), (600, 574))
+        self.txt(o["d"], 17, (143, 156, 188), (600, 551))
+        self.txt("SPACE train  S sleep  E eat  R relax  Q study  W work  K skills", 15, (96, 108, 140), (600, 575))
 
     def sk_rect(self, k):
         _, b, t = SKILLS[k][:3]
@@ -2473,15 +2892,15 @@ class Game:
 
     def draw_skills(self):
         s, S = self.screen, self.S
-        s.fill((18, 16, 22))
-        self.txt("SKILL TREE", 42, (242, 182, 50), (24, 10), bold=True)
+        s.blit(vgrad(W, H, (14, 18, 36), (8, 10, 22)), (0, 0))
+        self.txt("SKILL TREE", 42, (255, 198, 70), (24, 10), bold=True)
         self.txt("Spend cash to master your craft. Higher tiers need more Strength Power. Time is paused here.", 19,
-                 (162, 145, 127), (24, 54))
-        self.txt("CASH  $" + fmt(S["cash"]), 30, (88, 194, 107), (W - 24, 10), "topright", True)
-        self.txt("SP  " + fmt(S["sp"]), 26, (242, 182, 50), (W - 24, 42), "topright", True)
+                 (143, 156, 188), (24, 54))
+        self.txt("CASH  $" + fmt(S["cash"]), 30, (72, 208, 124), (W - 24, 10), "topright", True)
+        self.txt("SP  " + fmt(S["sp"]), 26, (255, 198, 70), (W - 24, 42), "topright", True)
         br = pygame.Rect(560, 12, 120, 36)
-        pygame.draw.rect(s, (58, 49, 43), br, border_radius=8)
-        self.txt("BACK (K)", 22, (255, 255, 255), br.center, "center", True)
+        self.card(br, (60, 72, 108), (38, 46, 74), 10, (96, 112, 156), hover=br.collidepoint(self.mouse()))
+        self.txt("BACK (K)", 22, (255, 255, 255), br.center, "center", True, sh=True)
         mp = self.mouse()
         self.sk_hover = None
         for b, (bn, col) in enumerate(SK_BRANCHES):
@@ -2496,25 +2915,26 @@ class Game:
             lv, why, cst = self.sk(k), self.sk_reason(k), self.sk_cost(k)
             afford = cst is not None and S["cash"] >= cst
             if lv >= mx:
-                bg, border = (70, 58, 20), (242, 182, 50)
+                bg, border = (70, 58, 20), (255, 198, 70)
             elif why:
                 bg, border = (32, 30, 38), (60, 56, 66)
             elif afford:
                 bg, border = tuple(c // 3 + 20 for c in col), col
             else:
                 bg, border = (40, 36, 44), tuple(c // 2 for c in col)
-            pygame.draw.rect(s, bg, r, border_radius=8)
-            pygame.draw.rect(s, border, r, 2, border_radius=8)
+            self.card(r, shade(bg, 1.35), shade(bg, 0.8), 9, border, shadow=lv > 0 or not why, hover=r.collidepoint(mp) and not (why and lv == 0))
+            if afford and not why and lv < mx:
+                s.blit(glow_dot(46, col, 0.22), (r.centerx - 46, r.centery - 46))
             locked = bool(why) and lv < mx and lv == 0
             self.txt(nm, 16, (120, 112, 128) if locked else (255, 255, 255), (r.centerx, r.y + 6), "midtop", True)
             for i in range(mx):
-                pygame.draw.circle(s, col if i < lv else (60, 56, 66), (r.centerx - (mx - 1) * 6 + i * 12, r.y + 30), 4)
+                aa_circle(s, r.centerx - (mx - 1) * 6 + i * 12, r.y + 30, 4, col if i < lv else (52, 58, 82))
             label = "MAX" if lv >= mx else "$" + fmt(cst)
             ok = afford and not why
             self.txt(label, 17, (255, 255, 255) if ok else (140, 130, 150), (r.centerx, r.y + 40), "midtop", True)
             if r.collidepoint(mp):
                 self.sk_hover = k
-        pygame.draw.rect(s, (28, 25, 34), (22, 462, W - 44, 128), border_radius=10)
+        self.card((22, 462, W - 44, 128), (30, 38, 66), (16, 20, 38), 14, (66, 78, 112))
         k = self.sk_hover
         if k:
             _, b, t, nm, d, mx, req = SKILLS[k]
@@ -2522,11 +2942,11 @@ class Game:
             self.txt(f"{nm}   (Lv {lv}/{mx})", 30, SK_BRANCHES[b][1], (40, 474), bold=True)
             self.txt(f"{d} per level", 24, (255, 255, 255), (40, 508))
             if lv >= mx:
-                self.txt("Maxed out!", 24, (242, 182, 50), (40, 540), bold=True)
+                self.txt("Maxed out!", 24, (255, 198, 70), (40, 540), bold=True)
             elif why:
                 self.txt(why, 24, (255, 120, 90), (40, 540), bold=True)
             else:
-                self.txt(f"Click to learn  -  ${fmt(cst)}", 24, (88, 194, 107) if S["cash"] >= cst else (255, 200, 120), (40, 540), bold=True)
+                self.txt(f"Click to learn  -  ${fmt(cst)}", 24, (72, 208, 124) if S["cash"] >= cst else (255, 200, 120), (40, 540), bold=True)
             if req:
                 self.txt("Requires: " + ", ".join(f"{SKILLS[r][3]} Lv {n}" for r, n in req) + f"   |   Tier {t + 1} needs {fmt(SK_SP[t])} SP",
                          18, (150, 140, 160), (40, 570))
@@ -2537,11 +2957,419 @@ class Game:
             self.txt(self.banner[0], 24, (255, 220, 90), (W // 2, 452), "center", True)
 
     # ----------------------------------------------------------- drawing: fight
-    def draw_glove(self, x, y, r, col, flash=False):
+    # ----------------------------------------------------------- drawing: fight (modern)
+    def fight_init(self):
+        rnd = random.Random(5)
+        self.f_crowd = [(rnd.randint(-30, W + 30), r, rnd.uniform(0, 6.28), rnd.randint(0, 40)) for r in range(4) for _ in range(30 - r * 3)]
+        self.beam_surf = pygame.Surface((W, H), pygame.SRCALPHA)
+        self.opp_surf = pygame.Surface((560, 600), pygame.SRCALPHA)
+        vg = pygame.Surface((64, 40), pygame.SRCALPHA)
+        for yy in range(40):
+            for xx in range(64):
+                d = math.hypot((xx - 32) / 32, (yy - 20) / 20)
+                vg.set_at((xx, yy), (0, 0, 0, int(clamp((d - 0.55) * 230, 0, 190))))
+        self.vignette = pygame.transform.smoothscale(vg, (W, H))
+        self.f_ready = True
+
+    def glove_s(self, surf, x, y, r, col, flash=False, alpha=255):
+        x, y, r = int(x), int(y), int(r)
+        base = (255, 250, 170) if flash else col
+        gfxdraw.filled_circle(surf, x, y, r + 2, shade(base, 0.45) + (alpha,))
+        gfxdraw.aacircle(surf, x, y, r + 2, shade(base, 0.45) + (alpha,))
+        aa_circle(surf, x, y, r, base + (alpha,))
+        aa_circle(surf, x + r // 4, y + r // 4, int(r * 0.68), shade(base, 0.82) + (alpha,))
+        gfxdraw.filled_ellipse(surf, x - r // 3, y - r // 3, max(2, r // 3), max(2, r // 5), (255, 255, 255, int(alpha * 0.55)))
+        gfxdraw.arc(surf, x, y, r - 3, 200, 300, (255, 255, 255, int(alpha * 0.4)))
+
+    def arm_s(self, surf, sx, sy, gx, gy, w0, w1, col):
+        dx, dy = gx - sx, gy - sy
+        d = math.hypot(dx, dy) or 1
+        nx, ny = -dy / d, dx / d
+        pts = [(sx + nx * w0 / 2, sy + ny * w0 / 2), (gx + nx * w1 / 2, gy + ny * w1 / 2),
+               (gx - nx * w1 / 2, gy - ny * w1 / 2), (sx - nx * w0 / 2, sy - ny * w0 / 2)]
+        aa_poly(surf, pts, col + (255,))
+        gfxdraw.line(surf, int(pts[1][0]), int(pts[1][1]), int(pts[2][0]), int(pts[2][1]), shade(col, 0.7) + (255,))
+        aa_poly(surf, [pts[0], pts[1], (pts[1][0] - nx * w1 * 0.55, pts[1][1] - ny * w1 * 0.55), (pts[0][0] - nx * w0 * 0.55, pts[0][1] - ny * w0 * 0.55)], shade(col, 0.82) + (255,))
+
+    def fight_bg(self, f, ox):
+        s, t = self.screen, self.t
+        s.blit(vgrad(W, H, (9, 11, 26), (36, 22, 54)), (0, 0))
+        e = self.crowd_e
+        for x, row, ph, hue in sorted(self.f_crowd, key=lambda c: c[1]):
+            yy = 196 + row * 30 + math.sin(t * 3 + ph) * (1.5 + 5 * e)
+            xx = x + ox * 0.12 * (row + 1)
+            col = (26 + row * 7 + hue // 4, 22 + row * 6, 52 + row * 8 + hue // 3)
+            gfxdraw.filled_ellipse(s, int(xx), int(yy + 24), 20, 15, shade(col, 0.8) + (255,))
+            aa_circle(s, xx, yy, 9, col)
+            gfxdraw.arc(s, int(xx), int(yy), 9, 200, 340, mix(col, (200, 190, 255), 0.45) + (255,))
+            if e > 0.55 and (x + row) % 3 == 0:
+                pygame.draw.line(s, col, (xx - 12, yy + 14), (xx - 16, yy - 6 - 6 * math.sin(t * 9 + ph)), 4)
+            if (t * 3 + ph * 3 + x) % 17 < 0.09:
+                aa_circle(s, xx + 3, yy - 8, 4, (255, 255, 255))
+        beam = self.beam_surf
+        beam.fill((0, 0, 0, 0))
+        for k, bx in enumerate((150, 480, 810)):
+            sway = math.sin(t * 0.8 + k * 2) * 40
+            a = 34 + int(14 * math.sin(t * 1.3 + k))
+            pygame.draw.polygon(beam, (255, 236, 200, a), [(bx - 8, 0), (bx + 8, 0), (bx + sway + 190, 470), (bx + sway - 190, 470)])
+        s.blit(beam, (0, 0))
+        pygame.draw.polygon(s, (58, 48, 100), [(150 + ox * 0.5, 430), (810 + ox * 0.5, 430), (W + 90, H), (-90, H)])
+        gfxdraw.ellipse(s, int(480 + ox * 0.6), 515, 250, 46, (120, 108, 190, 255))
+        gfxdraw.ellipse(s, int(480 + ox * 0.6), 515, 249, 45, (86, 76, 150, 255))
+        pygame.draw.rect(s, (24, 18, 44), (0, 466, W, 12))
+        for i, rc in enumerate(((235, 70, 84), (246, 246, 252), (84, 120, 240))):
+            y = 330 + i * 42
+            x0, x1 = 84 + ox * 0.9, 876 + ox * 0.9
+            pygame.draw.line(s, shade(rc, 0.55), (x0, y + 3), (x1, y + 3), 8)
+            pygame.draw.line(s, rc, (x0, y), (x1, y), 6)
+            pygame.draw.line(s, (255, 255, 255), (x0, y - 2), (x1, y - 2), 1)
+        for px in (84 + ox * 0.9, 876 + ox * 0.9):
+            s.blit(vgrad(16, 190, (92, 98, 128), (44, 48, 72), 6), (int(px) - 8, 292))
+            for i in range(3):
+                pygame.draw.rect(s, (200, 50, 70), (int(px) - 10, 322 + i * 42, 20, 14), border_radius=5)
+
+    def draw_opp(self, f):
+        o, L, t = f.o, f.o["look"], self.t
+        surf = self.opp_surf
+        surf.fill((0, 0, 0, 0))
+        w, hr, kind = L["w"], L["hr"], L["kind"]
+        cx, st = 280, f.ost
+        skin = L["skin"] or (150, 158, 172)
+        robot = kind == "robot"
+        stun = st == "stunned"
+        br = math.sin(t * 3) * 3 if st in ("idle", "recover") else 0
+        lx = ly = 0.0
+        if st == "windup":
+            p = clamp(1 - f.ot / f.wdur, 0, 1)
+            side = {"hookL": 1, "hookR": -1}.get(f.move, 0)
+            lx, ly = side * 16 * p, -9 * p
+            if f.feint:
+                lx += random.uniform(-1.5, 1.5)
+        elif st == "strike":
+            ly = 12
+        elif st == "recover":
+            ly = 8
+        elif stun:
+            lx, ly = math.sin(t * 10) * 8, 12
+        elif st == "idle":
+            lx = math.sin(t * 2) * 4
+        hx, hy = cx + lx, 195 + ly + br
+        # legs / shorts / torso
+        for dx in (-0.34, 0.14):
+            surf.blit(vgrad(int(w * 0.2), 120, shade(skin, 1.05), shade(skin, 0.7), 6), (int(cx + w * dx), 500))
+        gfxdraw.filled_ellipse(surf, int(cx - w * 0.24), 596, int(w * 0.17), 8, (16, 16, 24, 255))
+        gfxdraw.filled_ellipse(surf, int(cx + w * 0.24), 596, int(w * 0.17), 8, (16, 16, 24, 255))
+        ty = int(252 + br + ly * 0.5)
+        surf.blit(vgrad(w - 12, 90, shade(L["pants"], 1.15), shade(L["pants"], 0.7), 12), (cx - w // 2 + 6, ty + 176))
+        pygame.draw.rect(surf, mix(L["pants"], (255, 255, 255), 0.5), (cx - w // 2 + 6, ty + 176, w - 12, 9), border_radius=4)
+        tc = L["shirt"] or skin
+        surf.blit(vgrad(w, 190, shade(tc, 1.2), shade(tc, 0.7), 24), (cx - w // 2, ty))
+        gfxdraw.box(surf, pygame.Rect(cx - w // 2 + 4, ty + 10, 9, 150), (255, 255, 255, 40))      # rim light
+        gfxdraw.box(surf, pygame.Rect(cx + w // 2 - 20, ty + 10, 14, 160), (0, 0, 0, 55))           # core shadow
+        if L["shirt"] is None:
+            for dy in (70, 104, 138):
+                pygame.draw.line(surf, shade(skin, 0.62), (cx - w * 0.18, ty + dy), (cx + w * 0.18, ty + dy), 2)
+            pygame.draw.line(surf, shade(skin, 0.62), (cx, ty + 44), (cx, ty + 160), 2)
+            gfxdraw.arc(surf, cx - w // 5, ty + 40, w // 6, 20, 170, shade(skin, 0.62) + (255,))
+            gfxdraw.arc(surf, cx + w // 5, ty + 40, w // 6, 10, 160, shade(skin, 0.62) + (255,))
+        if kind == "champ":
+            pygame.draw.rect(surf, (250, 208, 70), (cx - w // 2, ty + 168, w, 20), border_radius=6)
+            aa_circle(surf, cx, ty + 178, 10, (255, 96, 96))
+        if kind == "suit":
+            aa_poly(surf, [(cx, ty + 10), (cx - 12, ty + 40), (cx, ty + 130), (cx + 12, ty + 40)], (190, 36, 44, 255))
+        if kind == "helmet":
+            pygame.draw.line(surf, (210, 214, 220), (cx - w // 2 + 16, ty + 8), (cx - w // 2 + 16, ty + 168), 4)
+        if robot:
+            for rx in (-0.34, 0.34):
+                for ry in (30, 88, 146):
+                    aa_circle(surf, cx + w * rx, ty + ry, 5, (60, 66, 80, 255))
+            pygame.draw.rect(surf, (60, 210, 255), (cx - 26, ty + 62, 52, 32), border_radius=8)
+            pygame.draw.rect(surf, (210, 245, 255), (cx - 22, ty + 66, 44, 8), border_radius=4)
+        # arms and gloves
+        gl, gr = self.opp_gloves(f, cx, w)
+        gl, gr = (gl[0] + lx * 0.4, gl[1] + ly * 0.6, gl[2]), (gr[0] + lx * 0.4, gr[1] + ly * 0.6, gr[2])
+        sw = 34 if kind == "buff" else 20
+        self.arm_s(surf, cx - w // 2 + 8, ty + 26, gl[0], gl[1], sw, sw * 0.8, skin)
+        self.arm_s(surf, cx + w // 2 - 8, ty + 26, gr[0], gr[1], sw, sw * 0.8, skin)
+        if kind == "buff":
+            for sx in (-1, 1):
+                aa_circle(surf, cx + sx * (w // 2 + 2), ty + 28, 32, skin + (255,))
+                gfxdraw.filled_ellipse(surf, cx + sx * (w // 2 - 6), ty + 18, 10, 6, (255, 255, 255, 45))
+        # neck + head
+        pygame.draw.rect(surf, shade(skin, 0.78), (hx - hr // 3, hy + hr - 8, hr * 2 // 3, 28), border_radius=6)
+        aa_circle(surf, hx, hy, hr, skin + (255,))
+        gfxdraw.filled_ellipse(surf, int(hx + hr * 0.45), int(hy + 4), int(hr * 0.5), int(hr * 0.9), shade(skin, 0.82) + (70,))
+        gfxdraw.filled_ellipse(surf, int(hx - hr * 0.4), int(hy - hr * 0.45), int(hr * 0.28), int(hr * 0.18), (255, 255, 255, 60))
+        ey = hy - 4
+        angry = st in ("windup", "strike") or f.phase > 0
+        for sx in (-1, 1):
+            ex = hx + sx * hr * 0.38
+            if robot:
+                continue
+            if stun:
+                pygame.draw.line(surf, (30, 20, 20), (ex - 5, ey - 5), (ex + 5, ey + 5), 3)
+                pygame.draw.line(surf, (30, 20, 20), (ex - 5, ey + 5), (ex + 5, ey - 5), 3)
+                pygame.draw.line(surf, (50, 30, 30), (ex - 8, ey - 13), (ex + 8, ey - 15), 3)
+            else:
+                gfxdraw.filled_ellipse(surf, int(ex), int(ey), 7, 5, (248, 248, 252, 255))
+                aa_circle(surf, ex - sx * 1, ey + 1, 3, (24, 24, 34, 255))
+                if angry:
+                    pygame.draw.line(surf, (40, 24, 20), (ex - sx * 9, ey - 10 - 4), (ex + sx * 7, ey - 5), 4)
+                else:
+                    pygame.draw.line(surf, (60, 40, 30), (ex - 8, ey - 11), (ex + 8, ey - 11), 3)
+        mx, my = hx, hy + hr * 0.5
+        if stun:
+            gfxdraw.filled_ellipse(surf, int(mx), int(my + 2), 8, 6, (90, 20, 30, 255))
+        elif st == "strike":
+            pygame.draw.rect(surf, (250, 250, 252), (mx - 11, my - 4, 22, 9), border_radius=4)         # mouthguard
+        elif not robot:
+            pygame.draw.line(surf, (70, 24, 28), (mx - 9, my + 3), (mx + 9, my + (5 if angry else 3)), 3)
+        if kind == "tank":
+            gfxdraw.arc(surf, int(hx), int(hy), hr + 2, 195, 345, (92, 58, 32, 255))
+            gfxdraw.arc(surf, int(hx), int(hy), hr + 4, 195, 345, (92, 58, 32, 255))
+            pygame.draw.rect(surf, (92, 58, 32), (hx - hr, hy - hr + 2, hr * 2, 12), border_radius=6)
+        elif kind == "bandana":
+            pygame.draw.rect(surf, (210, 40, 46), (hx - hr, hy - hr * 0.7, hr * 2, 13), border_radius=4)
+            aa_poly(surf, [(hx + hr, hy - hr * 0.7), (hx + hr + 24, hy - hr * 0.45 + math.sin(t * 6) * 3), (hx + hr, hy - hr * 0.25)], (210, 40, 46, 255))
+        elif kind == "helmet":
+            pygame.draw.rect(surf, (30, 30, 36), (hx - hr - 3, hy - hr - 3, hr * 2 + 6, hr + 8), border_top_left_radius=hr, border_top_right_radius=hr)
+            pygame.draw.rect(surf, (20, 20, 26), (hx - hr * 0.8, hy - 14, hr * 1.6, 13), border_radius=4)
+            gfxdraw.filled_ellipse(surf, int(hx), int(hy + hr * 0.55), int(hr * 0.7), int(hr * 0.45), (58, 36, 24, 255))
+        elif kind == "glasses":
+            for sx in (-1, 1):
+                gfxdraw.aacircle(surf, int(hx + sx * hr * 0.38), int(ey), 11, (30, 30, 40, 255))
+                gfxdraw.aacircle(surf, int(hx + sx * hr * 0.38), int(ey), 10, (30, 30, 40, 255))
+            pygame.draw.line(surf, (30, 30, 40), (hx - 6, ey), (hx + 6, ey), 3)
+            gfxdraw.arc(surf, int(hx), int(hy), hr + 1, 200, 340, (120, 76, 44, 255))
+        elif kind == "suit":
+            pygame.draw.rect(surf, (24, 24, 30), (hx - hr * 1.05, hy - hr * 0.82, hr * 2.1, 9), border_radius=4)
+            pygame.draw.rect(surf, (24, 24, 30), (hx - hr * 0.62, hy - hr * 1.35, hr * 1.24, hr * 0.62), border_radius=8)
+            pygame.draw.rect(surf, (8, 8, 12), (hx - hr * 0.82, ey - 7, hr * 1.64, 13), border_radius=6)
+        elif kind == "champ":
+            pygame.draw.rect(surf, (250, 208, 70), (hx - hr, hy - hr * 0.62, hr * 2, 9), border_radius=4)
+        elif robot:
+            surf.blit(vgrad(hr * 2, hr * 2, (150, 158, 172), (92, 98, 112), 12), (hx - hr, hy - hr))
+            pygame.draw.rect(surf, (24, 26, 34), (hx - hr * 0.82, ey - 11, hr * 1.64, 22), border_radius=8)
+            eye = int(hx + math.sin(t * 3) * hr * 0.5)
+            s2 = glow_dot(14, (255, 50, 50), 0.9)
+            surf.blit(s2, (eye - 14, int(ey) - 14))
+            aa_circle(surf, eye, ey, 6, (255, 90, 90, 255))
+            pygame.draw.line(surf, (160, 166, 180), (hx, hy - hr), (hx, hy - hr - 24), 4)
+            aa_circle(surf, hx, hy - hr - 26, 6, (255, 70, 70, 255) if int(t * 3) % 2 else (130, 30, 30, 255))
+        elif kind == "buff":
+            pygame.draw.line(surf, (20, 20, 20), (hx - hr * 0.7, hy + hr * 0.38), (hx + hr * 0.7, hy + hr * 0.38), 5)
+        if stun:
+            for i in range(3):
+                a = t * 5 + i * 2.1
+                aa_circle(surf, hx + math.cos(a) * 52, hy - hr - 14 + math.sin(a) * 10, 7, (255, 232, 70, 255))
+        # strike trails then gloves
+        if st == "strike":
+            q = clamp(1 - f.ot / f.STRIKE, 0, 1)
+            for k, al in ((0.22, 90), (0.42, 45)):
+                gl2, gr2 = self.opp_gloves_at(f, cx, w, clamp(q - k, 0, 1))
+                for g, base in ((gl2, gl), (gr2, gr)):
+                    if abs(g[0] - base[0]) + abs(g[1] - base[1]) > 6:
+                        self.glove_s(surf, g[0] + lx * 0.4, g[1] + ly * 0.6, g[2], L["glove"], False, al)
+        flash = f.counter_live() and int(t * 20) % 2 == 0
+        for g in (gl, gr):
+            self.glove_s(surf, g[0], g[1], g[2], L["glove"], flash)
+        if f.hurt > 0:                                            # white hit flash
+            surf.fill((70, 70, 70, 0), special_flags=pygame.BLEND_RGB_ADD)
+
+    def opp_gloves_at(self, f, cx, w, q):
+        """Glove positions part-way through a strike (for motion trails)."""
+        m = f.move
+        if m == "hookL":
+            return (lerp(cx - w * 0.95, cx + 10, q), lerp(200, 390, q), lerp(32, 80, q)), (cx + w * 0.32, 245, 30)
+        if m == "hookR":
+            return (cx - w * 0.32, 245, 30), (lerp(cx + w * 0.95, cx - 10, q), lerp(200, 390, q), lerp(32, 80, q))
+        if m == "jab":
+            return (cx - w * 0.32, 245, 30), (lerp(cx + w * 0.5, cx, q), lerp(320, 400, q), lerp(32, 80, q))
+        return ((lerp(cx - w * 0.5, cx - 30, q), lerp(140, 410, q), lerp(34, 88, q)),
+                (lerp(cx + w * 0.5, cx + 30, q), lerp(140, 410, q), lerp(34, 88, q)))
+
+    def fight_fx(self, ev):
+        f, k = self.fight, ev[0]
+        cx = W // 2 + f.ox
+        if k == "punch" and ev[2] > 0:
+            big = ev[1] >= 1.5
+            self.fx.append(dict(kind="burst", x=cx + random.randint(-30, 30), y=300 + random.randint(-40, 40), age=0.0,
+                                life=0.38, col=(255, 226, 140) if big else (255, 255, 255), r=84 if big else 50))
+            self.fx.append(dict(kind="num", x=cx + random.randint(-50, 50), y=240, age=0.0, life=0.9, col=(255, 238, 170),
+                                val=f"-{max(1, int(ev[2] / f.maxhp * 100))}%", size=40 if big else 30))
+            self.hitstop = max(self.hitstop, 0.09 if big else 0.035)
+            self.shake_t = max(self.shake_t, 0.14 if big else 0.05)
+        elif k == "hurt":
+            self.fx.append(dict(kind="burst", x=W // 2, y=470, age=0.0, life=0.4, col=(255, 90, 90), r=90))
+            self.fx.append(dict(kind="num", x=170, y=504, age=0.0, life=0.9, col=(255, 110, 110), val=f"-{int(ev[1])}", size=36))
+            self.hitstop = max(self.hitstop, 0.07)
+            self.shake_t = max(self.shake_t, 0.28)
+        elif k == "dodge":
+            self.crowd_e = max(self.crowd_e, 0.9)
+            self.fx.append(dict(kind="wind", x=W // 2, y=360, age=0.0, life=0.35, col=(170, 230, 255), r=0))
+        elif k == "counter":
+            self.crowd_e = 1.0
+            self.fx.append(dict(kind="ring", x=cx, y=290, age=0.0, life=0.5, col=(255, 214, 90), r=140))
+            self.hitstop = max(self.hitstop, 0.1)
+            self.shake_t = max(self.shake_t, 0.18)
+        elif k == "block":
+            self.fx.append(dict(kind="ring", x=W // 2, y=450, age=0.0, life=0.3, col=(140, 190, 255), r=70))
+        elif k in ("rage", "win"):
+            self.crowd_e = 1.0
+            if k == "rage":
+                self.fx.append(dict(kind="ring", x=cx, y=300, age=0.0, life=0.7, col=(255, 70, 50), r=200))
+
+    def draw_fx(self):
         s = self.screen
-        pygame.draw.circle(s, (255, 255, 120) if flash else col, (int(x), int(y)), int(r))
-        pygame.draw.circle(s, (20, 20, 20), (int(x), int(y)), int(r), 3)
-        pygame.draw.circle(s, (255, 255, 255), (int(x - r * 0.3), int(y - r * 0.3)), max(2, int(r * 0.2)))
+        for e in self.fx:
+            k = e["age"] / e["life"]
+            if e["kind"] == "burst":
+                for a in range(10):
+                    ang = a * math.pi / 5 + 0.3
+                    r0, r1 = e["r"] * 0.25 * ease_out(k), e["r"] * ease_out(k)
+                    pygame.draw.line(s, e["col"], (e["x"] + math.cos(ang) * r0, e["y"] + math.sin(ang) * r0),
+                                     (e["x"] + math.cos(ang) * r1, e["y"] + math.sin(ang) * r1), max(1, int(5 * (1 - k))))
+                gfxdraw.aacircle(s, int(e["x"]), int(e["y"]), int(e["r"] * 0.7 * ease_out(k)), e["col"] + (int(220 * (1 - k)),))
+            elif e["kind"] == "ring":
+                gfxdraw.aacircle(s, int(e["x"]), int(e["y"]), int(e["r"] * ease_out(k)), e["col"] + (int(230 * (1 - k)),))
+                gfxdraw.aacircle(s, int(e["x"]), int(e["y"]), int(e["r"] * ease_out(k)) - 2, e["col"] + (int(160 * (1 - k)),))
+            elif e["kind"] == "wind":
+                for i in range(6):
+                    yy = 250 + i * 40
+                    xx = W // 2 + (-1 if i % 2 else 1) * (160 + 260 * ease_out(k))
+                    pygame.draw.line(s, e["col"], (xx, yy), (xx + (-1 if i % 2 else 1) * -90, yy), 2)
+            elif e["kind"] == "num":
+                self.ftext(e["val"], int(e["size"] * (1 + 0.4 * max(0.0, 1 - e["age"] / 0.1))), e["col"],
+                           (int(e["x"]), int(e["y"] - 70 * ease_out(k))), "center", int(255 * (1 - clamp((k - 0.6) / 0.4, 0, 1))))
+
+    def player_hands(self, f):
+        s, t = self.screen, self.t
+        for side, bx in (("L", W // 2 - 150), ("R", W // 2 + 150)):
+            tm = f.pL if side == "L" else f.pR
+            sign = -1 if side == "L" else 1
+            bob = math.sin(t * 2.2 + (0 if side == "L" else 1.6)) * 5
+            by = 566 + bob
+            sway = -f.pos * 26
+            if f.block:
+                gx, gy, gr = W // 2 + sign * 72, 452, 64
+            elif tm > 0:
+                k = math.sin(math.pi * (1 - tm / 0.18))
+                gx, gy, gr = lerp(bx, W // 2 + sign * 40, k), lerp(by, 322, k), lerp(78, 50, k)
+                for j in (1, 2, 3):
+                    kk = max(0.0, k - j * 0.15)
+                    gfxdraw.filled_circle(s, int(lerp(bx, W // 2 + sign * 40, kk)), int(lerp(by, 322, kk)), int(lerp(78, 50, kk)), (255, 255, 255, 26))
+            else:
+                gx, gy, gr = bx + sway, by, 78
+            self.arm_s(s, bx + sign * 40, 640, gx, gy + 20, 96, 60, (216, 164, 128))
+            self.glove_s(s, gx, gy, gr, (226, 44, 56))
+            pygame.draw.rect(s, (245, 245, 250), (int(gx - gr * 0.55), int(gy + gr * 0.7), int(gr * 1.1), 10), border_radius=4)
+        if f.block:
+            gfxdraw.arc(s, W // 2, 452, 130, 200, 340, (140, 200, 255, 160))
+            gfxdraw.arc(s, W // 2, 452, 134, 200, 340, (140, 200, 255, 80))
+
+    def draw_fight_hud(self, f):
+        s, t = self.screen, self.t
+        o = f.o
+        pr = self.card((16, 12, 430, 76), (30, 36, 62), (18, 22, 40), 14, (66, 78, 112))
+        self.txt(f"ROUND {f.idx + 1}", 15, (143, 156, 188), (pr.x + 16, pr.y + 8))
+        self.txt(o["n"], 28, (255, 255, 255), (pr.x + 16, pr.y + 22), bold=True, sh=True)
+        if f.phase:
+            self.ftext("ENRAGED" if f.phase == 1 else "FINAL FURY", 18, (255, 96, 76), (pr.right - 16, pr.y + 18), "midright", 255, False)
+        bx, by, bw = pr.x + 16, pr.y + 54, 398
+        pygame.draw.rect(s, (28, 16, 28), (bx, by, bw, 14), border_radius=7)
+        lag = max(f.lag, f.hp)
+        if lag > 0:
+            pygame.draw.rect(s, (255, 244, 220), (bx, by, int(bw * lag / f.maxhp), 14), border_radius=7)    # damage trail
+        if f.hp > 0:
+            s.blit(vgrad(max(8, int(bw * f.hp / f.maxhp)), 14, (255, 120, 90), (212, 42, 60), 7), (bx, by))
+        for fr in ((0.5 if f.idx >= 2 else None), (0.25 if f.idx >= 5 else None)):
+            if fr:
+                pygame.draw.line(s, (255, 255, 255), (bx + bw * fr, by - 2), (bx + bw * fr, by + 16), 2)
+        pygame.draw.rect(s, (230, 236, 248), (bx, by, bw, 14), 1, border_radius=7)
+        pp = self.card((16, 508, 316, 78), (30, 36, 62), (18, 22, 40), 14, (66, 78, 112))
+        self.txt("YOU", 15, (143, 156, 188), (pp.x + 16, pp.y + 8))
+        hpf = f.php / f.maxphp
+        ox2, oy2, ow = pp.x + 16, pp.y + 26, 284
+        pygame.draw.rect(s, (16, 36, 26), (ox2, oy2, ow, 16), border_radius=8)
+        if hpf > 0:
+            col = ((84, 232, 150), (38, 170, 96)) if hpf > 0.3 else ((255, 120, 90), (212, 42, 60))
+            s.blit(vgrad(max(8, int(ow * hpf)), 16, col[0], col[1], 8), (ox2, oy2))
+        edge = (255, 120, 120) if (hpf < 0.3 and int(t * 5) % 2 == 0) else (230, 236, 248)
+        pygame.draw.rect(s, edge, (ox2, oy2, ow, 16), 1, border_radius=8)
+        pygame.draw.rect(s, (16, 22, 44), (ox2, oy2 + 24, ow, 9), border_radius=4)
+        sc = (255, 214, 90) if f.stam >= 10 else (255, 96, 86)
+        pygame.draw.rect(s, sc, (ox2, oy2 + 24, int(ow * f.stam / 100), 9), border_radius=4)
+        self.txt("STAMINA", 13, (143, 156, 188), (ox2 + ow, oy2 + 22), "topright")
+        if f.rattled > 0 or f.hitstun > 0:
+            self.txt("OFF BALANCE", 14, (255, 150, 110), (pp.right - 16, pp.y + 8), "topright", True)
+        hint = self.card((W - 372, 14, 356, 30), (30, 36, 62), (18, 22, 40), 15, (66, 78, 112), shadow=False)
+        self.txt("<- ->  dodge     DOWN  block     Z  X  punch", 16, (200, 210, 232), hint.center, "center", True)
+        if f.msg_t > 0:
+            sc2 = 1 + 0.5 * max(0.0, 1 - (0.9 - f.msg_t) / 0.12)
+            col = (255, 214, 90) if f.msg in ("COUNTER!", "OPEN!") else (140, 226, 255) if f.msg in ("DODGE!", "BLOCKED") else (255, 110, 96)
+            self.ftext(f.msg, int(54 * sc2), col, (W // 2, 118), "center", int(255 * min(1.0, f.msg_t / 0.25)))
+        if f.mode == "intro":
+            k = clamp(1 - f.t / 1.6, 0, 1)
+            dim = pygame.Surface((W, H), pygame.SRCALPHA)
+            dim.fill((0, 0, 0, int(150 * (1 - clamp((k - 0.6) / 0.4, 0, 1)))))
+            s.blit(dim, (0, 0))
+            slide = int(220 * (1 - ease_out(k / 0.35)))
+            self.ftext(f"ROUND {f.idx + 1}", 30, (255, 214, 90), (W // 2 - slide, 190), "center", 255, False)
+            self.ftext(o["n"].upper(), 64, (255, 255, 255), (W // 2 + slide, 250), "center")
+            self.txt(o["d"], 24, (210, 220, 240), (W // 2, 304), "center", sh=True)
+            word = "READY?" if f.t > 0.6 else "FIGHT!"
+            pop = 1 + 0.6 * max(0.0, 1 - ((0.6 - f.t) / 0.15 if f.t <= 0.6 else 1))
+            self.ftext(word, int(96 * pop), (255, 255, 255) if word == "READY?" else (255, 120, 90), (W // 2, 400), "center")
+        elif f.mode == "end":
+            k = clamp(1 - f.t / 2.4, 0, 1)
+            bar = int(46 * ease_out(k / 0.2))
+            pygame.draw.rect(s, (0, 0, 0), (0, 0, W, bar))
+            pygame.draw.rect(s, (0, 0, 0), (0, H - bar, W, bar))
+            win = f.result == "win"
+            self.ftext("K.O.!" if win else "YOU WERE K.O.'d", int(130 * (1 + 0.3 * max(0.0, 1 - k / 0.12))),
+                       (255, 214, 90) if win else (255, 100, 90), (W // 2, 270), "center", int(255 * ease_out(k / 0.15)))
+
+    def draw_fight(self):
+        s, f = self.screen, self.fight
+        if not getattr(self, "f_ready", False):
+            self.fight_init()
+        ox = f.ox
+        self.fight_bg(f, ox)
+        if f.phase:
+            s.blit(glow_dot(260, (255, 50, 36), 0.2 + 0.08 * math.sin(self.t * 6)), (int(W // 2 + ox) - 260, 300 - 260))
+        cx = W // 2 + ox
+        s.blit(soft_shadow(300, 22, 11, 16, 150), (int(cx) - 166, 500))
+        self.draw_opp(f)
+        surf = self.opp_surf
+        px, py, ang = cx - 280, 0, 0.0
+        if f.hurt > 0:
+            px += random.uniform(-6, 6) * (1 if self.cfg["shake"] else 0)
+            py -= 4
+        if f.mode == "end" and f.result == "win":                      # the knockout: he falls
+            k = ease_out(clamp(1 - f.t / 2.4, 0, 1) / 0.7)
+            ang, py = -38 * k, 120 * k
+            surf = pygame.transform.rotozoom(surf, ang, 1.0)
+            r = surf.get_rect(center=(int(cx), 330 + int(py)))
+            surf.set_alpha(int(255 * (1 - clamp((1 - f.t / 2.4 - 0.7) / 0.3, 0, 1) * 0.6)))
+            s.blit(surf, r)
+        else:
+            s.blit(surf, (int(px), int(py)))
+        if f.ost == "windup" and not (f.mode == "end"):
+            tx = {"hookL": cx - 160, "hookR": cx + 160}.get(f.move, cx)
+            ty = 118 + math.sin(self.t * 18) * 3
+            live = f.counter_live()
+            col = (255, 214, 90) if live else (255, 86, 70)
+            aa_circle(s, tx, ty, 26, col)
+            aa_circle(s, tx, ty, 21, (24, 14, 20))
+            self.txt("!!" if f.move == "heavy" else "!", 34, col, (tx, ty), "center", True)
+        self.draw_fx()
+        self.player_hands(f)
+        s.blit(self.vignette, (0, 0))
+        if f.flash > 0:
+            ov = pygame.Surface((W, H), pygame.SRCALPHA)
+            ov.fill((255, 20, 20, int(150 * f.flash / 0.25)))
+            s.blit(ov, (0, 0))
+        self.draw_fight_hud(f)
 
     def opp_gloves(self, f, cx, w):
         gl0, gr0 = (cx - w * 0.32, 245, 30), (cx + w * 0.32, 245, 30)
@@ -2576,160 +3404,35 @@ class Game:
             gl, gr = (cx - w * 0.6, 430 + sw, 30), (cx + w * 0.6, 430 - sw, 30)
         return gl, gr
 
-    def draw_opp(self, f, ox):
-        s, o = self.screen, f.o
-        L = o["look"]
-        w, hr, kind = L["w"], L["hr"], L["kind"]
-        cx = W // 2 + ox
-        if f.hurt > 0 and self.cfg["shake"]:
-            cx += random.randint(-6, 6)
-        skin = L["skin"] or (150, 155, 165)
-        robot = kind == "robot"
-        stun = f.ost == "stunned"
-        hy = 195 + (14 if stun else 0)
-        hx = cx + (math.sin(self.t * 9) * 8 if stun else 0)
-        # legs, shorts, torso
-        for dx in (-0.32, 0.12):
-            pygame.draw.rect(s, skin, (cx + w * dx, 500, w * 0.2, 80))
-        pygame.draw.rect(s, L["pants"], (cx - w / 2 + 6, 428, w - 12, 82), border_radius=10)
-        pygame.draw.rect(s, L["shirt"] or skin, (cx - w / 2, 250, w, 190), border_radius=22)
-        if L["shirt"] is None:
-            for dy in (300, 340, 380):
-                pygame.draw.line(s, (0, 0, 0), (cx - w * 0.2, dy), (cx + w * 0.2, dy), 2)
-            pygame.draw.line(s, (0, 0, 0), (cx, 280), (cx, 420), 2)
-        if kind == "champ":
-            pygame.draw.rect(s, (240, 200, 60), (cx - w / 2, 425, w, 22))
-            pygame.draw.circle(s, (255, 90, 90), (int(cx), 436), 9)
-        if kind == "suit":
-            pygame.draw.polygon(s, (170, 30, 30), [(cx, 262), (cx - 10, 290), (cx, 380), (cx + 10, 290)])
-        if kind == "helmet":
-            pygame.draw.line(s, (200, 200, 200), (cx - w / 2 + 14, 260), (cx - w / 2 + 14, 420), 4)
-        if robot:
-            for rx in (-0.35, 0.35):
-                for ry in (280, 340, 400):
-                    pygame.draw.circle(s, (60, 62, 70), (int(cx + w * rx), ry), 5)
-            pygame.draw.rect(s, (60, 200, 255), (cx - 24, 320, 48, 28), border_radius=6)
-        # gloves + arms
-        gl, gr = self.opp_gloves(f, cx, w)
-        armcol = skin
-        for sh, g in (((cx - w / 2 + 6, 278), gl), ((cx + w / 2 - 6, 278), gr)):
-            pygame.draw.line(s, armcol, sh, (g[0], g[1]), 20 if kind != "buff" else 34)
-        if kind == "buff":
-            for sx in (-1, 1):
-                pygame.draw.circle(s, skin, (int(cx + sx * (w / 2 + 4)), 285), 30)
-        # head
-        pygame.draw.circle(s, skin, (int(hx), hy), hr)
-        ey = hy - 4
-        for sx in (-1, 1):
-            ex = hx + sx * hr * 0.38
-            if stun:
-                pygame.draw.line(s, (0, 0, 0), (ex - 5, ey - 5), (ex + 5, ey + 5), 3)
-                pygame.draw.line(s, (0, 0, 0), (ex - 5, ey + 5), (ex + 5, ey - 5), 3)
-            elif not robot:
-                pygame.draw.circle(s, (20, 20, 20), (int(ex), ey), 4)
-        mouth = pygame.Rect(hx - 10, hy + hr * 0.45, 20, 10)
-        if stun:
-            pygame.draw.ellipse(s, (60, 10, 10), mouth)
-        elif not robot:
-            pygame.draw.line(s, (60, 20, 20), (mouth.x, mouth.y + 4), (mouth.right, mouth.y + 4), 3)
-        if kind == "tank":
-            pygame.draw.arc(s, (90, 55, 30), (hx - hr, hy - hr, hr * 2, hr * 2), 0.2, 2.9, 14)
-        elif kind == "bandana":
-            pygame.draw.rect(s, (200, 40, 40), (hx - hr, hy - hr * 0.7, hr * 2, 12))
-            pygame.draw.polygon(s, (200, 40, 40), [(hx + hr, hy - hr * 0.7), (hx + hr + 22, hy - hr * 0.5), (hx + hr, hy - hr * 0.3)])
-        elif kind == "helmet":
-            pygame.draw.arc(s, (25, 25, 25), (hx - hr - 4, hy - hr - 4, hr * 2 + 8, hr * 2 + 8), 0, math.pi, 18)
-            pygame.draw.rect(s, (30, 30, 30), (hx - hr * 0.8, hy - 14, hr * 1.6, 12))
-            pygame.draw.arc(s, (50, 30, 20), (hx - hr * 0.7, hy, hr * 1.4, hr), math.pi, 2 * math.pi, 12)
-        elif kind == "glasses":
-            for sx in (-1, 1):
-                pygame.draw.circle(s, (30, 30, 30), (int(hx + sx * hr * 0.38), ey), 11, 3)
-            pygame.draw.line(s, (30, 30, 30), (hx - 6, ey), (hx + 6, ey), 3)
-            pygame.draw.arc(s, (110, 70, 40), (hx - hr, hy - hr, hr * 2, hr * 2), 0.5, 2.7, 6)
-        elif kind == "suit":
-            pygame.draw.rect(s, (25, 25, 30), (hx - hr * 0.95, hy - hr * 0.8, hr * 1.9, 8))
-            pygame.draw.rect(s, (25, 25, 30), (hx - hr * 0.6, hy - hr * 1.3, hr * 1.2, hr * 0.6))
-            pygame.draw.rect(s, (10, 10, 10), (hx - hr * 0.8, ey - 6, hr * 1.6, 12))
-        elif kind == "champ":
-            pygame.draw.rect(s, (240, 200, 60), (hx - hr, hy - hr * 0.6, hr * 2, 8))
-        elif robot:
-            pygame.draw.rect(s, (120, 125, 135), (hx - hr, hy - hr, hr * 2, hr * 2), border_radius=8)
-            pygame.draw.rect(s, (30, 30, 36), (hx - hr * 0.8, ey - 10, hr * 1.6, 20), border_radius=6)
-            pygame.draw.circle(s, (255, 40, 40), (int(hx + math.sin(self.t * 3) * hr * 0.5), ey), 8)
-            pygame.draw.line(s, (150, 150, 150), (hx, hy - hr), (hx, hy - hr - 22), 4)
-            pygame.draw.circle(s, (255, 60, 60), (int(hx), hy - hr - 24), 6)
-        elif kind == "buff":
-            pygame.draw.rect(s, (30, 30, 30), (hx - hr * 0.7, hy + hr * 0.3, hr * 1.4, 6))
-        # stun stars
-        if stun:
-            for i in range(3):
-                a = self.t * 5 + i * 2.1
-                pygame.draw.circle(s, (255, 230, 60), (int(hx + math.cos(a) * 50), int(hy - hr - 14 + math.sin(a) * 10)), 7)
-        # gloves on top
-        flash = f.ost == "windup" and f.ot <= f.counter_window() and int(self.t * 20) % 2 == 0
-        for g in (gl, gr):
-            self.draw_glove(g[0], g[1], g[2], L["glove"], flash)
-        # telegraph "!"
-        if f.ost == "windup":
-            tx = {"hookL": cx - w * 0.95, "hookR": cx + w * 0.95}.get(f.move, cx)
-            self.txt("!!" if f.move == "heavy" else "!", 70, (255, 60, 40), (tx, 100), "center", True)
-
-    def draw_fight(self):
-        s, f = self.screen, self.fight
-        ox = f.ox
-        s.fill((16, 12, 22))
-        for x, y, b in self.crowd:
-            pygame.draw.circle(s, (b // 2, b // 3, b), (int(x + ox * 0.3), y - 60), 11)
-        pygame.draw.rect(s, (70, 40, 40), (0, 470, W, 130))
-        pygame.draw.polygon(s, (60, 50, 90), [(0, 600), (W, 600), (W - 120, 430), (120, 430)])
-        for i in range(3):
-            y = 300 + i * 40
-            pygame.draw.line(s, (220, 60, 60), (60 + ox, y), (W - 60 + ox, y), 6)
-        for x in (60, W - 60):
-            pygame.draw.rect(s, (50, 50, 70), (x + ox - 6, 280, 12, 170))
-        self.draw_opp(f, ox)
-        # player gloves
-        base = (W // 2 - 150, 560), (W // 2 + 150, 560)
-        for side, (bx, by) in zip("LR", base):
-            t = f.pL if side == "L" else f.pR
-            if f.block:
-                gx, gy, gr = W // 2 + (-70 if side == "L" else 70), 450, 62
-            elif t > 0:
-                k = math.sin(math.pi * (1 - t / 0.18))
-                tx = W // 2 + (-40 if side == "L" else 40)
-                gx, gy, gr = lerp(bx, tx, k), lerp(by, 320, k), lerp(78, 48, k)
-            else:
-                gx, gy, gr = bx, by, 78
-            pygame.draw.line(s, (220, 170, 130), (bx, 620), (gx, gy), 36)
-            self.draw_glove(gx, gy, gr, (220, 40, 40))
-        if f.flash > 0:
-            ov = pygame.Surface((W, H), pygame.SRCALPHA)
-            ov.fill((255, 0, 0, int(160 * f.flash / 0.25)))
-            s.blit(ov, (0, 0))
-        # HUD
-        self.txt(f.o["n"], 30, (255, 255, 255), (20, 12), bold=True)
-        pygame.draw.rect(s, (60, 20, 20), (20, 44, 360, 18))
-        pygame.draw.rect(s, (230, 70, 50), (20, 44, 360 * f.hp / f.maxhp, 18))
-        self.txt("YOU", 30, (255, 255, 255), (20, 552), bold=True)
-        pygame.draw.rect(s, (20, 50, 20), (80, 556, 300, 18))
-        pygame.draw.rect(s, (88, 194, 107), (80, 556, 300 * f.php / f.maxphp, 18))
-        hint = "<- -> dodge   DOWN block   Z / X punch   ESC quit"
-        self.txt(hint, 22, (190, 180, 170), (W - 14, 14), "topright")
-        if f.msg_t > 0:
-            self.txt(f.msg, 56, (255, 230, 80), (W // 2, 70), "center", True)
-        if f.mode == "intro":
-            self.txt("READY?" if f.t > 0.6 else "FIGHT!", 110, (255, 255, 255), (W // 2, 300), "center", True)
-        elif f.mode == "end":
-            txt = "K.O.!" if f.result == "win" else "YOU WERE K.O.'d"
-            self.txt(txt, 120, (255, 80, 60), (W // 2, 300), "center", True)
-
     def draw_ending(self):
-        s = self.screen
-        s.fill((10, 8, 14))
-        self.txt("CHAMPION OF THE WORLD", 76, (242, 182, 50), (W // 2, 200), "center", True)
-        self.txt("You went from basement peon to the man who beat the machine.", 32, (255, 255, 255), (W // 2, 290), "center")
-        self.txt(f"Final strength: {fmt(self.S['sp'])} SP", 30, (162, 145, 127), (W // 2, 340), "center")
-        self.txt("Press any key to keep training (CLANKER-9000 will take a rematch)", 24, (162, 145, 127), (W // 2, 420), "center")
+        s, S = self.screen, self.S
+        st = S["stats"]
+        s.blit(vgrad(W, H, (12, 14, 34), (44, 24, 64)), (0, 0))
+        s.blit(glow_dot(320, (255, 200, 90), 0.28), (W // 2 - 320, -120))
+        cols = ((255, 198, 70), (255, 102, 66), (72, 208, 124), (124, 150, 255), (255, 255, 255))
+        for i in range(70):                                              # confetti
+            x = (i * 137 + math.sin(self.t * 0.8 + i) * 30 + self.t * 6 * (1 + i % 3)) % W
+            y = (self.t * 55 * (0.6 + (i % 5) * 0.2) + i * 53) % (H + 20) - 10
+            pygame.draw.rect(s, cols[i % 5], (int(x), int(y), 6, 10 if i % 2 else 6))
+        self.ftext("CHAMPION OF THE WORLD", 70 + int(2 * math.sin(self.t * 2)), (255, 210, 90), (W // 2, 78), "center")
+        self.txt("You went from your mom's basement to the man who beat the machine.", 26, (222, 230, 250), (W // 2, 128), "center", sh=True)
+        hero = self.card((W // 2 - 260, 160, 520, 104), (60, 52, 120), (32, 26, 74), 20, (160, 140, 255))
+        self.txt("TOTAL PLAY TIME", 18, (176, 186, 228), (W // 2, hero.y + 12), "center")
+        self.txt(hms(S["finish_s"] or S["play_s"]), 58, (255, 255, 255), (W // 2, hero.y + 62), "center", True, sh=True)
+        deg = DEG[S["deg"] - 1] if S["deg"] else "None"
+        cards = [("In-game days", S["day"]), ("Fights won", st["won"]), ("Fights lost", st["lost"]), ("Punches thrown", fmt(st["clicks"])),
+                 ("Pass-outs", st["passouts"]), ("Degree", deg), ("Home", HOME[S["home"]][0]), ("Skill levels", sum(S["sk"].values()))]
+        for i, (lab, val) in enumerate(cards):
+            x, y = 70 + (i % 4) * 205, 292 + (i // 4) * 94
+            self.card((x, y, 190, 80), (36, 44, 76), (22, 28, 52), 14, (70, 82, 120))
+            self.txt(lab, 16, (143, 156, 188), (x + 95, y + 12), "midtop")
+            v = str(val)
+            self.txt(v, 28 if len(v) < 13 else 21, (255, 255, 255), (x + 95, y + 38), "midtop", True, sh=True)
+        self.txt(f"Final Strength Power: {fmt(S['sp'])}", 24, (255, 198, 70), (W // 2, 494), "center", True, sh=True)
+        al = 160 + int(80 * math.sin(self.t * 3))
+        im = self.font(22, True).render("Press any key to keep training (CLANKER-9000 will take a rematch)", True, (200, 210, 235))
+        im.set_alpha(al)
+        s.blit(im, im.get_rect(center=(W // 2, 548)))
 
     def draw(self):
         m = self.mode
@@ -2743,13 +3446,21 @@ class Game:
             self.draw_overlay_mode()
         else:
             self.draw_ending()
+        if self.fade > 0.01:
+            if self._fade_surf is None:
+                self._fade_surf = pygame.Surface((W, H))
+                self._fade_surf.fill((6, 8, 16))
+            self._fade_surf.set_alpha(int(255 * self.fade))
+            self.screen.blit(self._fade_surf, (0, 0))
         if self.cfg["show_fps"]:
             self.txt(f"{self.clock.get_fps():.0f} FPS", 18, (120, 255, 120), (W - 8, H - 6), "bottomright")
         self.present()
 
     def run(self):
         while True:
-            dt = min(self.clock.tick(self.cfg["fps_cap"]) / 1000, 0.05)
+            raw = self.clock.tick(self.cfg["fps_cap"]) / 1000
+            self.real_dt = min(raw, 1.0)
+            dt = min(raw, 0.05)
             for e in pygame.event.get():
                 if e.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP, pygame.MOUSEMOTION):
                     e = pygame.event.Event(e.type, {**e.dict, "pos": self.map_pos(e.pos)})
