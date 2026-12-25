@@ -504,36 +504,15 @@ OFFLINE_MIN = 60               # being away less than a minute earns nothing
 OFFLINE_SP_LIMIT = 0.03        # and a single return can never add more than 3% of your SP / cash
 
 TUTORIAL = [
-    ("Welcome, Peon", ["Your goal: climb from your mom's basement to the world title by beating 8 fighters. The last one is a robot named CLANKER-9000.",
-                       "Your power is Strength Power (SP). It only ever goes UP and is never spent.",
-                       "Cash ($) is what you spend. Time, Energy, Food and Spirit are what you manage."]),
-    ("Train", ["Click the punching bag (or press SPACE) to earn SP. Click fast to build a COMBO for bonus power!",
-               "Every punch drains Energy and Food, so keep an eye on the bars at the top.",
-               "Buy gloves, bags and gyms in the GYM tab. Early upgrades are big, so spend your first cash there."]),
-    ("Nothing Is Passive... Until You Buy It", ["SP and cash only come in on their own once you upgrade for it:",
-               "Sparring Partners, the Home Gym Rack, dojo students and skills like Auto-Puncher add SP. Side hustles, sponsors and investing add cash.",
-               "Start by clicking. Later, automation frees you to work, study and build your dojo."]),
-    ("Work Shifts & Money", ["Press W to start a shift. Hours fly by and you earn an hourly wage that grows with your education.",
-                             "Working costs real game time plus Energy, Food and Spirit. Each job has opening hours.",
-                             "Degrees unlock better jobs. A Laptop unlocks freelance gambles: big risk, big reward."]),
-    ("Sleep, Food & the Clock", ["A day is 24 hours. Sleep (S) skips time until 8 AM, or 6 AM with an Alarm Clock. Daytime sleep is a 3-hour nap.",
-                                 "Be asleep before 2:00 AM or you pass out and wake at 8 AM fatigued.",
-                                 "Eat (E) and Relax (R) refill Food and Spirit. The SHOP sells quick boosts. Automate it all in LIFE."]),
-    ("Homes & Rent", ["Move up from Mom's Basement to a Mansion in the HOME tab. Better homes sleep better, drain Energy and Spirit slower, and boost your training.",
-                      "But each home charges rent every night at midnight. Miss payments and you'll get warnings, then evicted.",
-                      "You can always downsize for free."]),
-    ("Study & Exams", ["Press Q to study. Time flies and your study hours are logged.",
-                       "Sit exams in the EXAM tab between 9AM and 5PM. More hours logged means better odds.",
-                       "Pass them to earn degrees, which unlock higher-paying jobs and raise your wages."]),
-    ("The Skill Tree", ["Press K to open the skill tree: 35 skills in 7 branches. Spend cash to learn them.",
-                        "Higher tiers also need more Strength Power. Many top skills need a skill from another branch.",
-                        "Time is paused while you browse."]),
-    ("Fighting", ["Press FIGHT when your SP is close to your opponent's Power.",
-                  "Dodge AWAY from the punch, block with DOWN, punch with Z and X.",
-                  "Rounds get faster and trickier: fakes, combos and fighters who read your habits. A COUNTER means punching in the last split-second of a REAL wind-up (the glove flashes). Too early and you get caught. Punch right after a whiff for full damage."]),
-    ("Saving & Offline Progress", ["The game autosaves. Open the menu any time with ESC to save, change settings or replay this guide.",
-                                   "While the game is closed you still earn a trickle of SP and cash from your upgrades: 2% of your passive rate,",
-                                   "up to 4 hours of credit per day. A small thank-you, not a replacement for playing."]),
+    ("Train, Work, Upgrade", ["Click the punching bag (or SPACE) to earn Strength Power (SP). Click fast to build a combo. SP only goes up.",
+                              "Press W to work a shift for cash. Pay grows with promotions, better jobs and degrees. Spend it on gloves, bags, gyms and homes.",
+                              "Nothing is passive until you buy it: sparring partners, side hustles, the Home Gym Rack and skills (press K)."]),
+    ("Life, Time & Study", ["Punching and working drain Energy, Food and Spirit. Sleep (S) skips to 8 AM, but be asleep by 2 AM or you pass out. Eat (E) and Relax (R) refill the rest.",
+                            "Press Q to study. Pass exams (EXAM tab, 9AM-5PM) for degrees: permanent bonuses to SP and wages, plus better jobs.",
+                            "Better homes sleep and train better, but charge rent every midnight."]),
+    ("Fighting", ["Press FIGHT when your SP is near your opponent's Power.",
+                  "Later fighters feint, chain combos and read your habits. Counters are a risky gamble, so build your fighter skills.",
+                  "ESC opens the menu to save and change settings."]),
 ]
 
 
@@ -764,10 +743,14 @@ UP = {  # automation tiers: (cash cost, name, description)
 }
 MEALS = [(3, 30, "Instant Noodles"), (6, 50, "Home Cooking"), (8, 50, "Meal Prep"), (0, 100, "Personal Chef")]
 DEG = ["GED", "Associate's", "Bachelor's", "Master's", "Doctorate"]
-# name, pay per HOUR worked (x education bonus), unlock cost, degrees needed, opens, closes (24h clock)
-JOBS = [("Odd Jobs", 10, 0, 0, 6, 22), ("Dishwasher", 22, 80, 0, 11, 23), ("Night Security", 60, 700, 1, 20, 1),
-        ("Gym Assistant", 160, 6000, 2, 8, 18), ("Brand Ambassador", 500, 50000, 3, 9, 21),
-        ("Sports Analyst", 1500, 250000, 4, 9, 20), ("Fight Promoter", 5000, 1000000, 5, 10, 22)]
+# name, pay per HOUR worked (grows with promotions and education), unlock cost, degrees needed, opens, closes
+JOBS = [("Odd Jobs", 20, 0, 0, 6, 22), ("Dishwasher", 40, 60, 0, 11, 23), ("Delivery Rider", 75, 250, 0, 9, 21),
+        ("Night Security", 130, 900, 1, 20, 1), ("Gym Assistant", 260, 5000, 2, 8, 18),
+        ("Brand Ambassador", 700, 40000, 3, 9, 21), ("Sports Analyst", 2000, 200000, 4, 9, 20),
+        ("Fight Promoter", 6500, 800000, 5, 10, 22)]
+JOB_RANKS = ["Rookie", "Regular", "Senior", "Lead", "Supervisor", "Manager"]
+PROMO_H = 12.0          # hours worked in a job per promotion (+8% wage each, up to 5 promotions)
+DEG_SHORT = ["GED", "Associate's", "Bachelor's", "Master's", "Doctorate"]
 # name, fee, study hours needed (pass chance = (hours studied / hours needed) squared, capped at 100%)
 EXAMS = [("GED", 200, 6), ("Associate's Degree", 1500, 20), ("Bachelor's Degree", 12000, 45),
          ("Master's Degree", 80000, 90), ("Doctorate", 400000, 160)]
@@ -808,7 +791,7 @@ TOOLS = [  # key, name, cost, description, home level needed
 ]
 KT = [0, 5, 15, 35, 70, 120, 190, 280]   # study hours needed for each knowledge level
 LOC_SP = [0, 60, 500, 3500, 25000, 120000]       # Strength Power needed to unlock each ground
-PRIZE = [50, 250, 1500, 8000, 40000, 250000, 1500000, 10000000]
+PRIZE = [150, 500, 2000, 9000, 45000, 250000, 1500000, 10000000]
 TABS = ("GYM", "LIFE", "HOME", "JOBS", "SHOP", "EXAM")
 
 SK_BRANCHES = [("BAG", (232, 120, 50)), ("GLOVES", (220, 60, 60)), ("SLEEP", (90, 120, 230)),
@@ -960,11 +943,13 @@ def bag_surface(tier, t=0.0):
 
 class Game:
     def __init__(self):
+        os.environ.setdefault("SDL_RENDER_SCALE_QUALITY", "linear")
         pygame.init()
         self.cfg = load_cfg()
         self.mode = "train"
         self.fight = None
         self.view = (0, 0, 1.0)
+        self.tq, self._tcache, self._sbuf, self._fade_win, self._bar_cache, self._amb_tick = [], {}, None, None, {}, 0
         self.screen = pygame.Surface((W, H))        # everything draws to this fixed canvas, then it is scaled
         self.window = None
         self.apply_display()
@@ -1035,6 +1020,7 @@ class Game:
             tier.update(data.get("tier", {}))
             jobs = list(data.get("jobs", [1, 0, 0, 0, 0]))
             data["jobs"] = (jobs + [0] * len(JOBS))[:len(JOBS)]
+            data["jobh"] = (list(data.get("jobh", [])) + [0.0] * len(JOBS))[:len(JOBS)]
             self.S.update(data)
             self.S["tier"] = tier
             for k, v in dict(clicks=0, passouts=0, won=0, lost=0).items():
@@ -1052,14 +1038,24 @@ class Game:
 
     # --- display / settings / audio plumbing
     def default_state(self):
-        return dict(sp=0.0, cash=0.0, kp=0.0, lvl=0, reg=0, loc=0, stu=0, wins=0, hus=0, home=0, bag=0, job=0, jobs=[1, 0, 0, 0, 0, 0, 0], own=[], deg=0, fail_day=0, sk={}, rest=100.0, food=100.0, spirit=100.0, buff=[1.0, 0.0], crash=0, bname="", tier=dict(rest=0, food=0, spirit=0), clock=8.0, day=1, fatigue=False, off_total=dict(secs=0.0, sp=0.0, cash=0.0), off_log=[], off_last={}, last_seen=0.0, late_days=0, play_s=0.0, finish_s=0.0, stats=dict(clicks=0, passouts=0, won=0, lost=0))
+        return dict(sp=0.0, cash=0.0, kp=0.0, lvl=0, reg=0, loc=0, stu=0, wins=0, hus=0, home=0, bag=0, job=0, jobs=[1, 0, 0, 0, 0, 0, 0, 0], jobh=[0.0] * 8, own=[], deg=0, fail_day=0, sk={}, rest=100.0, food=100.0, spirit=100.0, buff=[1.0, 0.0], crash=0, bname="", tier=dict(rest=0, food=0, spirit=0), clock=8.0, day=1, fatigue=False, off_total=dict(secs=0.0, sp=0.0, cash=0.0), off_log=[], off_last={}, last_seen=0.0, late_days=0, play_s=0.0, finish_s=0.0, stats=dict(clicks=0, passouts=0, won=0, lost=0))
 
     def apply_display(self):
         try:
             if self.cfg["fullscreen"]:
+                try:
+                    dw, dh = pygame.display.get_desktop_sizes()[0]
+                except Exception:
+                    dw, dh = 1920, 1080
+                if dw * dh > 2560 * 1600:          # 4K and up: let the GPU do the scaling, the CPU would struggle
+                    try:
+                        self.window = pygame.display.set_mode((W, H), pygame.SCALED | pygame.FULLSCREEN)
+                        return
+                    except Exception:
+                        pass
                 self.window = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
             else:
-                self.window = pygame.display.set_mode(SCALES[min(self.cfg["scale"], len(SCALES) - 1)])
+                self.window = pygame.display.set_mode(SCALES[min(self.cfg["scale"], len(SCALES) - 1)], pygame.RESIZABLE)
         except Exception:
             self.cfg["fullscreen"] = False
             self.window = pygame.display.set_mode((W, H))
@@ -1073,6 +1069,9 @@ class Game:
         return ok or [0]
 
     def present(self):
+        win = pygame.display.get_surface()
+        if win is not None:
+            self.window = win                       # follows window resizes
         ww, wh = self.window.get_size()
         sc = min(ww / W, wh / H)
         nw, nh = int(W * sc), int(H * sc)
@@ -1082,13 +1081,100 @@ class Game:
             dx, dy = random.randint(-6, 6), random.randint(-4, 4)
         ox, oy = (ww - nw) // 2, (wh - nh) // 2
         self.view = (ox, oy, sc)
-        if (nw, nh) == (W, H) and not (dx or dy):
+        if (ww, wh) == (W, H) and not (dx or dy):
             self.window.blit(self.screen, (0, 0))
         else:
-            surf = pygame.transform.smoothscale(self.screen, (nw, nh)) if self.cfg["smooth"] else pygame.transform.scale(self.screen, (nw, nh))
-            self.window.fill((0, 0, 0))
+            if ox > 0 or oy > 0:
+                self._amb_tick += 1
+                self.ambient(ww, wh, ox, oy, nw, nh)        # no black bars: the picture's edges glow outwards
+            if self._sbuf is None or self._sbuf.get_size() != (nw, nh):
+                self._sbuf = pygame.Surface((nw, nh))
+            try:
+                if self.cfg["smooth"]:
+                    pygame.transform.smoothscale(self.screen, (nw, nh), self._sbuf)
+                else:
+                    pygame.transform.scale(self.screen, (nw, nh), self._sbuf)
+                surf = self._sbuf
+            except Exception:
+                surf = pygame.transform.smoothscale(self.screen, (nw, nh))
             self.window.blit(surf, (ox + dx, oy + dy))
+        if self.tq:
+            self.flush_text(ox + dx, oy + dy, sc)           # text is drawn at the real resolution, so it stays sharp
+            self.tq = []
+        if self.fade > 0.01:
+            if self._fade_win is None or self._fade_win.get_size() != (ww, wh):
+                self._fade_win = pygame.Surface((ww, wh))
+                self._fade_win.fill((6, 8, 16))
+            self._fade_win.set_alpha(int(255 * self.fade))
+            self.window.blit(self._fade_win, (0, 0))
         pygame.display.flip()
+
+    def ambient(self, ww, wh, ox, oy, nw, nh):
+        """Fill the letterbox with a stretched, darkened copy of the picture's own edge instead of black bars."""
+        win, src = self.window, self.screen
+
+        def bar(strip, dest, side):
+            if dest.w <= 0 or dest.h <= 0:
+                return
+            ikey = ("img", side, dest.size)
+            ent = self._bar_cache.get(ikey)
+            if ent is not None and self._amb_tick - ent[1] < 6:         # the edge colours change slowly: refresh ~10x/sec
+                win.blit(ent[0], dest.topleft)
+                return
+            img = pygame.transform.smoothscale(src.subsurface(strip), dest.size)
+            key = (dest.w, dest.h, side)
+            sh = self._bar_cache.get(key)
+            if sh is None:
+                sh = pygame.Surface(dest.size, pygame.SRCALPHA)
+                n = dest.w if side in "LR" else dest.h
+                for k in range(n):
+                    t = k / max(1, n - 1)
+                    if side in "LT":
+                        t = 1 - t                       # darker toward the outer edge of the screen
+                    col = (4, 6, 14, int(95 + 120 * t))
+                    if side in "LR":
+                        pygame.draw.line(sh, col, (k, 0), (k, dest.h))
+                    else:
+                        pygame.draw.line(sh, col, (0, k), (dest.w, k))
+                self._bar_cache[key] = sh
+            img.blit(sh, (0, 0))
+            self._bar_cache[ikey] = (img, self._amb_tick)
+            win.blit(img, dest.topleft)
+
+        if ox > 0:
+            bar(pygame.Rect(0, 0, 6, H), pygame.Rect(0, 0, ox, wh), "L")
+            bar(pygame.Rect(W - 6, 0, 6, H), pygame.Rect(ox + nw, 0, ww - ox - nw, wh), "R")
+        if oy > 0:
+            bar(pygame.Rect(0, 0, W, 6), pygame.Rect(0, 0, ww, oy), "T")
+            bar(pygame.Rect(0, H - 6, W, 6), pygame.Rect(0, oy + nh, ww, wh - oy - nh), "B")
+
+    def flush_text(self, ox, oy, sc):
+        """Draw this frame's text straight onto the window at its real size (crisp at any resolution)."""
+        win, cache = self.window, self._tcache
+        if len(cache) > 1500:
+            cache.clear()
+        for s_, size, color, pos, anchor, bold, sh, alpha, outline in self.tq:
+            fs = max(6, int(round(size * sc)))
+            f = self.font(fs, bold)
+            base = cache.get((s_, fs, bold, color))
+            if base is None:
+                base = cache[(s_, fs, bold, color)] = f.render(s_, True, color)
+            r = base.get_rect()
+            setattr(r, anchor, (int(ox + pos[0] * sc), int(oy + pos[1] * sc)))
+            if sh or outline:
+                dk = cache.get((s_, fs, bold, "dark"))
+                if dk is None:
+                    dk = cache[(s_, fs, bold, "dark")] = f.render(s_, True, (6, 8, 18))
+                dk.set_alpha(min(alpha, 255 if outline else 150))
+                if outline:
+                    d = max(1, int(round(1.7 * sc)))
+                    for ddx, ddy in ((-d, 0), (d, 0), (0, -d), (0, d), (-d, -d), (d, d), (-d, d), (d, -d)):
+                        win.blit(dk, (r.x + ddx, r.y + ddy))
+                else:
+                    win.blit(dk, (r.x + max(1, int(sc)), r.y + max(1, int(2 * sc))))
+            base.set_alpha(alpha)
+            win.blit(base, r)
+            base.set_alpha(255)
 
     def map_pos(self, p):
         ox, oy, sc = self.view
@@ -1308,7 +1394,7 @@ class Game:
             return
         o = OPP[self.opp_idx()]
         for key, cond, text in (
-                ("work", S["sp"] >= 30 and S["cash"] < 15, "Need cash? Press W to work a shift. Hours fly by, but you get paid."),
+                ("work", S["sp"] >= 10 and S["cash"] < 15, "Need cash? Press W to work a shift. Hours fly by, but you get paid."),
                 ("tired", S["rest"] < 35 and S["tier"]["rest"] < 3, "Getting tired. Press S to sleep (you wake at 8AM)."),
                 ("hungry", S["food"] < 35 and S["tier"]["food"] < 3, "Hungry! Press E to eat. Punching burns Food too."),
                 ("bored", S["spirit"] < 30 and S["tier"]["spirit"] < 3, "Your spirit is low. Press R to relax."),
@@ -1404,8 +1490,8 @@ class Game:
             sc = SCALES[min(c["scale"], len(SCALES) - 1)]
             self.txt("Window size", 26, (230, 236, 248), (x, 258))
             self.ui_btn((x + 330, 250, 230, 40), f"{sc[0]} x {sc[1]}", "scale", not c["fullscreen"], (60, 110, 170), 24)
-            self.txt("The game scales cleanly to any size and keeps its shape in fullscreen." if not c["fullscreen"]
-                     else "Fullscreen uses your desktop resolution. Window size is used when you leave fullscreen.", 20, (150, 140, 160), (x, 312))
+            self.txt("The window is resizable: drag its edges. Text stays sharp at any size." if not c["fullscreen"]
+                     else "Fullscreen fills your screen with sharp text. 4K+ screens use GPU scaling.", 20, (150, 140, 160), (x, 312))
             self.txt(f"Output: {self.window.get_width()} x {self.window.get_height()}   (game canvas {W} x {H})", 22, (200, 190, 210), (x, 350))
         elif t == 2:
             self.txt("Quality preset", 26, (230, 236, 248), (x, 178))
@@ -1448,7 +1534,7 @@ class Game:
         title, lines = TUTORIAL[self.tut_page]
         self.txt(f"HOW TO PLAY  {self.tut_page + 1}/{len(TUTORIAL)}", 22, (143, 156, 188), (100, 70))
         self.txt(title, 52, (255, 198, 70), (100, 98), bold=True)
-        y = 170
+        y = 262 if title == "Fighting" else 170
         for ln in lines:
             for part in self.wrap(ln, 28, W - 240):
                 self.txt(part, 28, (230, 236, 248), (100, y))
@@ -1456,7 +1542,7 @@ class Game:
             y += 14
         if title == "Fighting":
             for i, (k, lbl) in enumerate((("<-  ->", "dodge"), ("DOWN", "block"), ("Z   X", "punch"))):
-                r = pygame.Rect(130 + i * 230, 352, 180, 56)
+                r = pygame.Rect(130 + i * 230, 168, 180, 56)
                 pygame.draw.rect(s, (36, 43, 64), r, border_radius=10)
                 pygame.draw.rect(s, (255, 198, 70), r, 2, border_radius=10)
                 self.txt(k, 28, (255, 255, 255), r.center, "center", True)
@@ -1523,7 +1609,9 @@ class Game:
         return PRIZE[i] * (1 + 0.10 * self.sk("biz_neg"))
 
     def sp_mult(self):
-        return self.mult() * (1 + 0.05 * self.kn_level()) * (1 + 0.10 * self.sk("bag_master"))
+        """Wins, knowledge, degrees and Bag Master all multiply every Strength Power gain."""
+        return (self.mult() * (1 + 0.08 * self.kn_level()) * (1 + 0.12 * self.S["deg"])
+                * (1 + 0.10 * self.sk("bag_master")))
 
     def click_val(self):
         S = self.S
@@ -1602,11 +1690,16 @@ class Game:
         h = self.S["clock"]
         return (o <= h < c) if o < c else (h >= o or h < c)
 
-    def wage_hr(self):
-        """Wage per in-game hour. Scales with your job and your education."""
+    def promo(self, i=None):
+        i = self.S["job"] if i is None else i
+        return min(5, int(self.S["jobh"][i] / PROMO_H))
+
+    def wage_hr(self, i=None):
+        """Wage per in-game hour: job x promotions x education x skills."""
         S = self.S
-        return (JOBS[S["job"]][1] * (1 + 0.2 * S["deg"]) * (1 + 0.08 * self.sk("biz_hustle"))
-                * (1 + 0.04 * self.sk("stu_tutor")) * (0.5 + 0.5 * self.need_f("rest")))
+        i = S["job"] if i is None else i
+        return (JOBS[i][1] * (1 + 0.08 * self.promo(i)) * (1 + 0.25 * S["deg"]) * (1 + 0.03 * self.kn_level())
+                * (1 + 0.08 * self.sk("biz_hustle")) * (1 + 0.04 * self.sk("stu_tutor")) * (0.5 + 0.5 * self.need_f("rest")))
 
     def study_mult(self):
         """Study hours credited per in-game hour spent studying."""
@@ -1718,15 +1811,23 @@ class Game:
             self.fonts[key] = f
         return self.fonts[key]
 
-    def txt(self, s, size, color, pos, anchor="topleft", bold=False, sh=False):
+    def txt(self, s, size, color, pos, anchor="topleft", bold=False, sh=False, alpha=255):
         f = self.font(size, bold)
+        if self.view[2] > 1.02:                          # bigger window: queue it, it is drawn crisp at full resolution
+            w, h = f.size(s)
+            r = pygame.Rect(0, 0, w, h)
+            setattr(r, anchor, pos)
+            self.tq.append((s, size, color, pos, anchor, bold, sh, alpha, False))
+            return r
         img = f.render(s, True, color)
         r = img.get_rect()
         setattr(r, anchor, pos)
         if sh:                                            # soft drop shadow for legibility
             d = f.render(s, True, (4, 6, 16))
-            d.set_alpha(150)
+            d.set_alpha(min(alpha, 150))
             self.screen.blit(d, (r.x + 1, r.y + 2))
+        if alpha < 255:
+            img.set_alpha(alpha)
         self.screen.blit(img, r)
         return r
 
@@ -1803,7 +1904,7 @@ class Game:
         self.pass_hours(2.0, extra_rest=6)
         if random.random() < chance:
             S["deg"] = max(S["deg"], i + 1)
-            self.banner = (f"PASSED! You earned your {EXAMS[i][0]}. Better jobs unlocked.", 6.0)
+            self.banner = (f"PASSED! {EXAMS[i][0]}: +12% SP gains, +25% wages, better jobs.", 6.0)
             self.pop("PASSED!", 290, 250, (72, 208, 124))
             self.snd("jingle")
         else:
@@ -2092,7 +2193,12 @@ class Game:
         if act == "study":
             S["kp"] += ghr * self.study_mult()
         elif act == "work":
+            j, before = S["job"], self.promo()
             earn = self.wage_hr() * ghr
+            S["jobh"][j] += ghr
+            if self.promo() > before:
+                self.banner = (f"PROMOTED to {JOB_RANKS[self.promo()]} {JOBS[j][0]}! Wage +8%", 4.5)
+                self.snd("jingle")
             S["cash"] += earn
             self.shift["cash"] += earn
             self.shift["hours"] += ghr
@@ -2261,6 +2367,10 @@ class Game:
     def ftext(self, text, size, color, pos, anchor="center", alpha=255, outline=True):
         """Bold text with a dark outline, optional fade. Used for floating numbers and big callouts."""
         f = self.font(size, True)
+        if self.view[2] > 1.02:
+            w, h = f.size(text)
+            self.tq.append((text, size, color, pos, anchor, True, False, alpha, outline))
+            return
         img = f.render(text, True, color)
         if outline:
             dark = f.render(text, True, (10, 12, 22))
@@ -2607,7 +2717,7 @@ class Game:
                     c, nm, d = UP[k][t]
                     out.append((f"[{NAMES[k]}] {nm}", d, "up_" + k, None))
             nxt = f"next {KT[K + 1]}" if K + 1 < len(KT) else "MAX"
-            out.append((f"Knowledge Lv {K}", f"{S['kp']:.0f} study hrs ({nxt}h)  +{K * 5}% SP", "none", "STUDY"))
+            out.append((f"Knowledge Lv {K}", f"{S['kp']:.0f} study hrs  |  +{8 * K + 12 * S['deg']}% SP from study", "none", "STUDY"))
         elif self.tab == 2:
             h = HOME[S["home"]]
             out.append((f"Home: {h[0]}", f"Rent ${fmt(h[2])}/day  sleep x{h[3]}  train x{h[5]}", "none", "CURRENT"))
@@ -2626,7 +2736,9 @@ class Game:
                     out.append((nm, d, "tool_" + key, None if S["home"] >= req else f"Home Lv {req}"))
         elif self.tab == 3:
             for i, (nm, pay, c, dg, o, cl) in enumerate(JOBS):
-                sub = f"${pay}/hr  {hour_short(o)}-{hour_short(cl)}  edu x{1 + 0.2 * S['deg']:.1f}"
+                sub = f"${fmt(self.wage_hr(i))}/hr  {hour_short(o)}-{hour_short(cl)}"
+                if S["jobs"][i]:
+                    sub += f"  {JOB_RANKS[self.promo(i)]}"
                 if S["jobs"][i]:
                     out.append((nm, sub, "none" if S["job"] == i else f"jobs_{i}", "ACTIVE" if S["job"] == i else "SELECT"))
                 else:
@@ -2644,8 +2756,9 @@ class Game:
                 out.append((it[0], it[8], f"buy_{i}", None if self.shop_open() else "Closed"))
         else:
             for i, (nm, fee, hrs) in enumerate(EXAMS):
+                nm = f"{DEG_SHORT[i]}  +12% SP"
                 if S["deg"] > i:
-                    out.append((nm, "Passed!", "none", "PASSED"))
+                    out.append((nm, "Passed!  +25% wages, better jobs", "none", "PASSED"))
                 elif S["deg"] < i:
                     out.append((nm, f"{hrs}h of study required", "none", "Pass " + EXAMS[i - 1][0].split()[0]))
                 else:
@@ -2717,7 +2830,7 @@ class Game:
         elif self.act == "study":
             st, sc = f"Studying ({S['kp']:.0f}h logged)", (130, 210, 255)
         elif self.act == "work":
-            st, sc = f"Working: ${fmt(self.wage_hr())}/hr", (255, 210, 120)
+            st, sc = f"{JOB_RANKS[self.promo()]}: ${fmt(self.wage_hr())}/hr", (255, 210, 120)
         elif S["fatigue"]:
             st, sc = "FATIGUED", (255, 150, 60)
         elif S["tier"]["rest"] < 3 and (0 <= h < 2):
@@ -2748,8 +2861,9 @@ class Game:
         hp = pygame.Surface((330, 46), pygame.SRCALPHA)
         pygame.draw.rect(hp, (6, 8, 20, 150), (0, 0, 330, 46), border_radius=12)
         s.blit(hp, (115, 436))
-        self.txt(f"Hit the {BAGS[S['bag']][0]} (SPACE)  +{fmt(self.click_val() * e)}", 23, (255, 255, 255), (280, 440), "midtop", sh=True)
-        self.txt(f"Training efficiency {int(e * 100)}%", 21, (255, 255, 255) if e > 0.7 else (255, 128, 98), (280, 462), "midtop", True, sh=True)
+        if not self.act:
+            self.txt(f"Hit the {BAGS[S['bag']][0]} (SPACE)  +{fmt(self.click_val() * e)}", 23, (255, 255, 255), (280, 440), "midtop", sh=True)
+            self.txt(f"Training efficiency {int(e * 100)}%", 21, (255, 255, 255) if e > 0.7 else (255, 128, 98), (280, 462), "midtop", True, sh=True)
         if self.banner[1] > 0:
             age = self.t - self._b_t0
             al = min(1.0, age / 0.15) * min(1.0, self.banner[1] / 0.35)
@@ -2761,9 +2875,7 @@ class Game:
             pygame.draw.rect(bp, (255, 198, 70, int(160 * al)), (0, 0, 560, bh), 1, border_radius=12)
             s.blit(bp, (10, yy))
             for li, line in enumerate(lines):
-                im = self.font(22, True).render(line, True, (255, 224, 120))
-                im.set_alpha(int(255 * al))
-                s.blit(im, im.get_rect(center=(290, yy + 19 + li * 22)))
+                self.txt(line, 22, (255, 224, 120), (290, yy + 19 + li * 22), "center", True, alpha=int(255 * al))
         if self.act:
             ov = pygame.Surface((580, 400), pygame.SRCALPHA)
             ov.fill((8, 12, 44, 165) if self.act == "sleep" else (8, 40, 56, 150))
@@ -2785,6 +2897,10 @@ class Game:
             self.ftext(title, 64, (214, 226, 255), (290, 292), "center")
             self.txt(f"Earned ${fmt(self.shift['cash'])} in {self.shift['hours']:.1f}h" if self.act == "work" else "(click the bag or the button to stop)",
                      26 if self.act == "work" else 22, (200, 220, 255), (290, 344), "center", sh=True)
+            if self.act == "work":
+                j = S["job"]
+                nxt_p = "top rank" if self.promo() >= 5 else f"promotion in {PROMO_H - S['jobh'][j] % PROMO_H:.1f}h"
+                self.txt(f"{JOB_RANKS[self.promo()]} {JOBS[j][0]}  -  {nxt_p}", 20, (255, 224, 160), (290, 374), "center", sh=True)
         # bottom action buttons
         c, n, _ = self.meal()
         jo = self.job_open(S["job"])
@@ -3430,9 +3546,7 @@ class Game:
             self.txt(v, 28 if len(v) < 13 else 21, (255, 255, 255), (x + 95, y + 38), "midtop", True, sh=True)
         self.txt(f"Final Strength Power: {fmt(S['sp'])}", 24, (255, 198, 70), (W // 2, 494), "center", True, sh=True)
         al = 160 + int(80 * math.sin(self.t * 3))
-        im = self.font(22, True).render("Press any key to keep training (CLANKER-9000 will take a rematch)", True, (200, 210, 235))
-        im.set_alpha(al)
-        s.blit(im, im.get_rect(center=(W // 2, 548)))
+        self.txt("Press any key to keep training (CLANKER-9000 will take a rematch)", 22, (200, 210, 235), (W // 2, 548), "center", True, alpha=al)
 
     def draw(self):
         m = self.mode
@@ -3446,12 +3560,6 @@ class Game:
             self.draw_overlay_mode()
         else:
             self.draw_ending()
-        if self.fade > 0.01:
-            if self._fade_surf is None:
-                self._fade_surf = pygame.Surface((W, H))
-                self._fade_surf.fill((6, 8, 16))
-            self._fade_surf.set_alpha(int(255 * self.fade))
-            self.screen.blit(self._fade_surf, (0, 0))
         if self.cfg["show_fps"]:
             self.txt(f"{self.clock.get_fps():.0f} FPS", 18, (120, 255, 120), (W - 8, H - 6), "bottomright")
         self.present()
